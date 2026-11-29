@@ -146,11 +146,15 @@ loaded. `tests/cc/throw_*.c` keep the candidate cases (the oracle records which 
   guest file access stays inside Data/filesystem (D-13).
 
 ## D-21 Audio: what the port reproduces and what it does not — DECIDED 2026-11-04
-Reproduced (they are what a guest hears on the reference): XSound PCM bit for bit; PLAY plays the
+**XSound and PLAY superseded by D-43 (2026-11-29):** the synth is now jsfxr's algorithm, not the
+reference's PCM bit for bit; each PLAY plays its own definition; the APU thread no longer dies (a sound
+that cannot start is dropped and logged). What follows is the original decision; its XSound parts no
+longer hold.
+Reproduced (they are what a guest hears on the reference): ~~XSound PCM bit for bit; PLAY plays the
 *last* PLAYed definition when several pile up before the APU thread runs (the C# lambda read a field
 late); the APU thread dies, sound off until restart, where the reference's threw on it (empty sound,
 sample rate outside 8000..48000, a 257th concurrent sound, a delay index made negative); a sound that
-never ends (envelope float clock stalls at 2^24 samples) counts as such a death instead of hanging a core;
+never ends (envelope float clock stalls at 2^24 samples) counts as such a death instead of hanging a core;~~
 WAV streams lose their last 250-500 ms when not looped (Stop on EOF drops queued chunks); bytes after
 the WAV data chunk play as audio; mono is panned centre at -3 dB (OpenAL Soft). PLAY definitions the
 reference failed to parse (bad wave type, COMPLEX type listed twice) halt the machine (D-16).
@@ -390,3 +394,103 @@ Measured on the running reference and settled to its usual outcome, deterministi
   (plane 107, nearest) but the buffers came out 1920x1080, 22.5 fps.
 - Pi 4/5 sound: each HDMI port is its own ALSA card (vc4hdmi0/1) and one without a monitor refuses (ENOTSUPP,
   "Unknown error 524"); init sets ALSA_CARD to the connected port's card and notes it in kernel.log.
+
+## D-43 XSound is jsfxr's synth; the APU is fit for music — DECIDED 2026-11-29 (user: "if there's anything wrong, not ok implemented or divergent, I need you to fix")
+XSound was meant to be a near-exact port of jsfxr (github.com/chr15m/jsfxr, sfxr.me); the C# reference had
+drifted far from it and the port copied the drift (D-21). Now `src/audio_xsound.cpp` runs jsfxr's
+`SoundEffect.init / initForRepeat / getRawBuffer` expression for expression (in doubles, as JS), under the
+unchanged PLAY format (docs/SOUND.md). This **breaks bit-exactness with the reference on purpose**.
+User decisions: keep the format and its physical units; keep Continuum's extra waves, COMPLEX and the
+phaser; loudness is jsfxr's gain `exp(volume) - 1` with no peak normalisation.
+
+**Unit mapping** (k = rate x 8 = sub-samples per second; sliders go to jsfxr's formulas as they are):
+
+| Continuum field (unit) | jsfxr internal |
+|---|---|
+| frequency (Hz) | `period = k / frequency` (frequency <= 0: +inf, so periodMax) |
+| freqRamp (Hz per sample), freqDramp (Hz per sample^2) | additive, not jsfxr's multiplicative slide: each sample `ramp += dramp; frequency += ramp; period = k / frequency` (jsfxr's order: the slide's slide first) |
+| freqLimit (Hz) | `periodMax = k / freqLimit`; the sound **ends** when the period passes it (jsfxr `enableFrequencyCutoff`). 0: `periodMax = 100000 x rate / 44100` (jsfxr's value at 44.1 kHz), clamped, not ended. The clamp also sets frequency = k / periodMax |
+| envelopeAttack/Sustain/Decay (s) | `envelopeLength[i] = floor(seconds x rate)` samples |
+| envelopePunch, vibratoDepth/Speed, arpeggioMod/Speed, dutyCycle/Ramp, repeatSpeed, flangerOffset/Ramp (bit 7), lpfFreq/Ramp/Resonance, hpfFreq/Ramp | p_env_punch, p_vib_strength/speed, p_arp_mod/speed, p_duty/ramp, p_repeat_speed, p_pha_offset/ramp, p_lpf_*, p_hpf_* |
+| soundVolume | sound_vol: gain `exp(v) - 1`, masterVolume 1 |
+| sampleRate (Hz) | synthesis runs at this rate (jsfxr always runs at 44.1 kHz and averages down by floor(44100/rate), wrong for 48 kHz); identical at 44.1 kHz |
+| bitDepth | output quantisation only (below) |
+| waveType 0 SINE, 3 SQUARE, 7 SAWTOOTH, 50 NOISE | jsfxr SINE, SQUARE (+-0.5 with duty), SAWTOOTH (duty-skewed: duty 0 gives a triangle), NOISE (32 values refilled each period, indexed by phase) |
+
+**Changes from the reference / D-21** (each a fix towards jsfxr unless marked Continuum):
+- Oscillator: integer phase per sub-sample with `iperiod = max(8, floor(period))`, `fp = phase / iperiod`,
+  instead of a float time with fmod (it drifted and lost precision on long notes). Every periodic wave,
+  extras included, runs on that phase; extras with fixed-Hz parts use sub-sample index / k as time.
+- SQUARE is +-0.5 with duty (was +-1, no duty); SAWTOOTH is jsfxr's duty-skewed one (was a plain rising
+  saw); NOISE is jsfxr's pitched buffer (was white noise per sub-sample). jsfxr fills its 32 noise values
+  at the start of every sound, whatever the wave.
+- Duty: `dutyCycle = 0.5 - duty x 0.5`, slide `-ramp x 0.00005` per sample, clamped 0..0.5 (was: started at
+  the raw value, clamped 0..1; only a repeat used 0.5 - d/2). Extras that read the duty get the slider
+  back, `1 - 2 x dutyCycle` (0..1, equal to the field at the start; its ramp moves it by +ramp x 0.0001).
+- Vibrato modulates the period, only when depth > 0 (was the frequency).
+- Arpeggio: one jump at absolute sample t >= arpeggioTime, `period *= mult` (mod > 0 raises the pitch),
+  off when speed == 1 (was: repeated every arpLimit samples, on the frequency, so inverted). The jump is
+  compared with absolute t also after a repeat (jsfxr quirk, kept).
+- freqLimit ends the sound (was a clamp); limit 0 clamps at jsfxr's periodMax.
+- Flanger (bit 7): feed-forward (the buffer stores the sub-sample, adds the delayed one), offset slides once
+  per sample, delay `|floor(offset)|` capped 1023 (was feedback, per sub-sample). At offset 0 jsfxr adds the
+  sub-sample to itself: every sound is x2 there, part of jsfxr's loudness (why its square is +-0.5).
+- High-pass ramp once per sample when `flthp_d != 0`, floor 0.00001, ceiling 0.1 (was per sub-sample,
+  floor 0). The low-pass already matched (per sub-sample).
+- Envelope: jsfxr's stage logic (`++elapsed > length[stage]` advances; past stage 2 the sound ends). A
+  0-length stage makes jsfxr's 0/0 NaN for one sample, which comes out as 0 (as JS's `NaN & 0xFF`). The
+  float clock that stalled at 2^24 samples is gone.
+- Repeat: jsfxr's initForRepeat (frequency, slides, duty, arpeggio); Continuum also restarts the phaser (kept).
+- Output: no peak normalisation; jsfxr's quantisation of the output only, clamped (was: every sub-sample
+  bit-crushed, COMPLEX twice, and the int16 cast wrapped). 16 bits `floor(s x 32768)`; other depths
+  `floor((s + 1) x 2^(b-1))` clamped 0..2^b-1 then back to int16 (8 bits = jsfxr's 8-bit WAV); depths
+  outside 1..16 render as 16.
+- A sound longer than 60 s (or endless) is cut at 60 s (`kXSoundMaxSeconds`); before, the APU died.
+- COMPLEX (Continuum): the weight byte is in percent, 0..255 (was byte % 100, so 100 meant 0); a nested
+  COMPLEX member still gives 0; duplicates and invalid types still halt the machine (D-16).
+- Extras (Continuum), on the phase base: CLIPPEDSINE clips at 1 - duty; HALFSINE; PULSEWAVE +-0.5 (as SQUARE)
+  with the duty as its high part; TRIANGLE; RAMPWAVE (rises for the duty, then falls); REVERSESAWTOOTH;
+  BREAKER (its two-period shape from a period counter); TAN clamped +-1; EXPONENTIAL `2^sin - 1`;
+  WAVEFOLDING folds at +-duty and keeps the sign (the reference folded the negative half positive);
+  WHISTLE: sine with a 5 Hz, +-5% pitch wobble (the reference multiplied a 5 Hz wobble into the time, a
+  growing chirp); ORGAN (1, 1/2, 1/4 at 1x, 2x, 4x); FORMANT (fixed 730/1090/2440 Hz partials, by time);
+  RINGMODULATION by a sine at duty x the note (was duty as 0..1 Hz); LFO: white noise with a duty x 20 Hz
+  tremolo (was 0..1 Hz); WARPEDSINE: phase modulation by a sine at note / 4 (was +-0.5 Hz added to the
+  frequency, a drift); FRACTALSAWTOOTH: centred saw x (1 + 0.5 sin at note / 10); DETUNEDSINE: plus a
+  phase-continuous sine at 0.995 x (was 0.995 x f x t, which drifted); PHASEDISTORDETSINE: Casio-style
+  phase distortion, knee 0.5 - 0.45 x duty (duty 0: plain sine; the reference was a 0.1 Hz time warp);
+  PINKNOISE: Paul Kellet's economy filter on white noise (was w / (1 + w^2), not pink); GAUSSIANNOISE:
+  sigma 0.5, log(0) guarded. Noise extras draw per sub-sample from the sound's generator.
+- Phaser (bit 6, Continuum): kept as it was (feed-forward, offset slides per sub-sample, x1024), in
+  doubles, the delay index capped instead of throwing.
+
+**APU** (`src/audio.cpp`):
+- Each PLAY plays its own definition (was: the last PLAYed one for all that piled up). PLAY copies the
+  parsed definition into a fixed 64-entry queue under a short lock and signals a condition variable; no
+  allocation on the CPU thread (XSoundParams is fixed-size now: COMPLEX is a 26-entry array). Reading a
+  full definition costs ~20 ns.
+- The APU thread wakes on the signal (was a 10 ms poll). Sounds PLAYed together (until none is newer than
+  0.3 ms, 2 ms at most) are bound with one SDL_BindAudioStreams, so they start in the same device buffer.
+- Sounds are synthesised while they play: each voice's SDL stream has a get callback that renders what
+  the device asks for (the first 1024 samples are primed on the APU thread). PLAY never waits for a whole
+  sound.
+- Nothing kills the APU any more: a sample rate outside 8000..48000 or a 65th voice (`kMaxVoices` = 64,
+  was MonoGame's 256) drops that sound with a WARN (once per cause); more than 64 PLAYs before the APU
+  wakes drops the extra ones, logged once per episode.
+- shortcut: start jitter is one device buffer (SDL's, 10-21 ms) and frame-to-frame timing follows when the
+  CPU thread PLAYs; sample-accurate rows need a fixed latency with silence padding; add it if the tracker
+  needs it.
+
+**Left divergent from jsfxr, and why:** additive Hz slides (the format's unit); synthesis at the sound's
+rate, so jsfxr's per-sample slider timings (repeat, arpeggio time, vibrato speed, duty slide, filter ramps)
+run at rate/44100 speed for other rates (jsfxr's own 22050 path averages pairs of 44.1 kHz samples; its
+48000 path is broken); the 60 s cap; NaN fields render deterministically, not as JS would (a NaN period is
+8 sub-samples).
+
+**Verified:** `tests/xsound.cmd`: `tests/jsfxr/vectors.js` renders 59 definitions with sfxr.js itself
+(vendored unchanged; Math.random replaced by .NET's Random seeded per case; jsfxr's period fields made
+accessors for the additive slide); `conformance --xsound` replays them: 698,626 samples, 0 differ (no libm
+tolerance was needed, MSVC vs node 24). 3 refused definitions refused. 56 extras cases (other waves, COMPLEX,
+phaser, bit depths, the 60 s cap) are golden: `tests/jsfxr/golden.txt` holds the C++'s own sample count and
+FNV-1a per case (self-consistency only; another libm may need `xsound --bless`). The C# oracle's
+`--xsound` (tests/oracle/Audio.cs) is retired.

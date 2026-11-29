@@ -1,14 +1,14 @@
 // The APU: Emulator/Audio/APUThreadWrapper.cs, APU.cs, XSound/XSoundPlayer.cs, Wav/WavStreamingPlayer.cs,
-// Ogg/OggStreamingPlayer.cs. Callers queue commands; the APU thread drains the queue every 10 ms (as
-// APUThreadLoop), generates XSound sounds and hands everything to one SDL playback device: each sound
-// or stream is an SDL_AudioStream bound to it, and SDL mixes them. Without C93_AUDIO_OUT (the
-// conformance runner) or without a device, commands are accepted and dropped.
+// Ogg/OggStreamingPlayer.cs. Callers queue commands; the APU thread wakes on each (condition variable),
+// starts XSound sounds and runs stream commands, all on one SDL playback device: each sound or stream is
+// an SDL_AudioStream bound to it, and SDL mixes them. A sound is synthesised while it plays, by its
+// stream's get callback on SDL's device thread, so PLAY never waits for synthesis. Without
+// C93_AUDIO_OUT (the conformance runner) or without a device, commands are accepted and dropped.
+// XSound (D-43, docs/SOUND.md): each PLAY plays its own definition; sounds PLAYed together (none newer
+// than 0.3 ms, 2 ms at most) are bound in one call, so they start in the same device buffer. A sound
+// that cannot start (sample rate outside 8000..48000, kMaxVoices playing) is dropped and logged; audio
+// stays up (the reference's APU thread died there).
 // Reproduced quirks:
-//  - PLAY queues "play the last PLAYed sound" (the C# lambda read the lastPlayedSound field when it ran):
-//    PLAYs that pile up before the APU thread gets to them all play the newest definition.
-//  - The APU thread dies where the reference's threw (the machine runs on; sounds already playing finish):
-//    a generator failure, a sample rate outside 8000..48000 (MonoGame SoundEffect), a 257th sound playing
-//    at once (MonoGame's OpenAL pool), the first sound with no audio device (here: nothing starts at all).
 //  - Mono is panned centre at -3 dB per side, stereo plays as is (OpenAL Soft's pan law, which MonoGame used).
 //  - WAV: the reference's minimal RIFF parser (16-bit assumed, >2 channels play as mono, one non-"data"
 //    chunk skipped, everything after the data start up to the end of the file is audio). Streams refill
@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -39,57 +40,100 @@ namespace c93 {
 namespace {
 
 struct Cmd {
-    enum Op : uint8_t { PlayLast, PlaySound, Register, Play, Pause, Stop, Volume, Loop } op;
+    enum Op : uint8_t { Register, Play, Pause, Stop, Volume, Loop } op;
     Stream stream = Stream::Wav;
     uint8_t ch = 0;
     float value = 0;
     std::string path;
-    std::shared_ptr<const XSoundParams> sound;
 };
 
-std::mutex gLock;   // guards gQueue and gLast, held only to push or pop
-std::deque<Cmd> gQueue;
-std::shared_ptr<const XSoundParams> gLast;
+using Clock = std::chrono::steady_clock;
+constexpr int kQueuedSounds = 64;   // PLAYs waiting for the APU thread; more in one go are dropped
+std::mutex gLock;                   // guards the queues below, held only to push or pop
+std::condition_variable gWake;
+std::deque<Cmd> gQueue;             // stream commands
+XSoundParams gSounds[kQueuedSounds];
+int gSoundHead = 0, gSoundCount = 0, gSoundsLost = 0;
+std::atomic<int64_t> gLastPlay{0};  // Clock ticks of the newest PLAY
 std::atomic<bool> gRunning{false};
 std::thread gThread;
 
 void push(Cmd c) {
     if (!gRunning.load(std::memory_order_relaxed)) return;
-    std::lock_guard g(gLock);
-    gQueue.push_back(std::move(c));
+    {
+        std::lock_guard g(gLock);
+        gQueue.push_back(std::move(c));
+    }
+    gWake.notify_one();
 }
 
 #if C93_AUDIO_OUT
 SDL_AudioDeviceID gDev = 0;
 constexpr float kCentre = 0.70710678f;
-NetRandom gNoise{int32_t(std::random_device{}() & 0x7FFFFFFF)};   // XWaveTypeGenerator's unseeded Random
-std::vector<SDL_AudioStream*> gVoices;                             // XSound sounds still playing
+NetRandom gSeeds{int32_t(std::random_device{}() & 0x7FFFFFFF)};   // a noise seed per sound
+
+// shortcut: 64 voices, each synthesised on the device thread (cost: PLAN.md Benchmarks); raise it if a
+// tracker needs more and the slowest target (Pi Zero 2 W) keeps up
+constexpr size_t kMaxVoices = 64;
+struct Voice {
+    XSound* gen = nullptr;
+    SDL_AudioStream* s = nullptr;
+    std::atomic<bool> ended{false};
+    bool flushed = false;   // APU thread only
+    ~Voice() { if (s) SDL_DestroyAudioStream(s); xsoundDelete(gen); }   // destroying unbinds: no callback after
+};
+std::vector<std::unique_ptr<Voice>> gVoices;   // XSound sounds still playing (APU thread only)
+
+// Synthesises what the device asks for, when it asks (SDL's device thread, the stream locked).
+void SDLCALL voiceFill(void* user, SDL_AudioStream* s, int additional, int) {
+    auto* v = static_cast<Voice*>(user);
+    int16_t buf[1024];
+    for (int want = additional / 2; want > 0 && !v->ended.load(std::memory_order_relaxed);) {
+        int n = std::min(want, 1024), got = xsoundRender(v->gen, buf, n);
+        if (got > 0) SDL_PutAudioStreamData(s, buf, got * 2);
+        if (got < n) v->ended.store(true);
+        want -= got;
+    }
+}
 
 void reapVoices() {
-    std::erase_if(gVoices, [](SDL_AudioStream* s) {
-        if (SDL_GetAudioStreamQueued(s) > 0 || SDL_GetAudioStreamAvailable(s) > 0) return false;
-        SDL_DestroyAudioStream(s);
-        return true;
+    std::erase_if(gVoices, [](const std::unique_ptr<Voice>& v) {
+        if (!v->ended.load()) return false;
+        // A resampling stream holds its last input back until flushed: without this it never drains.
+        if (!v->flushed) { SDL_FlushAudioStream(v->s); v->flushed = true; }
+        return SDL_GetAudioStreamQueued(v->s) == 0 && SDL_GetAudioStreamAvailable(v->s) == 0;
     });
 }
 
-// XSoundPlayer: generate, then play. Returns why the APU thread dies, or "".
-std::string playSound(const XSoundParams& p) {
+// The sound's voice, primed with its first 1024 samples; nullptr (logged once per cause) when it cannot play.
+Voice* startSound(const XSoundParams& p) {
+    static bool badRate = false, full = false;
     float r = p.sampleRate;
-    if (!(r >= 8000 && r < 48001)) return "sound sample rate " + std::to_string(r) + " Hz is outside 8000..48000 (MonoGame)";
-    std::vector<int16_t> pcm;
-    if (std::string why = xsoundGenerate(p, gNoise, pcm); !why.empty()) return "sound generator failed (" + why + ")";
-    reapVoices();
-    if (gVoices.size() >= 256) return "a 257th sound started while 256 play (MonoGame InstancePlayLimitException)";
+    if (!(r >= 8000 && r < 48001)) {
+        if (!badRate) LOGW("Audio: PLAY sound at %g Hz is outside 8000..48000; dropped (further ones not logged)", double(r));
+        badRate = true;
+        return nullptr;
+    }
+    if (gVoices.size() >= kMaxVoices) {
+        if (!full) LOGW("Audio: %d sounds already playing; new sounds are dropped until one ends", int(kMaxVoices));
+        full = true;
+        return nullptr;
+    }
+    full = false;
     SDL_AudioSpec spec{SDL_AUDIO_S16, 1, int(r)};
     SDL_AudioStream* s = SDL_CreateAudioStream(&spec, nullptr);
-    if (!s) { LOGW("Audio: cannot create a sound stream (%s); sound dropped", SDL_GetError()); return ""; }
+    if (!s) { LOGW("Audio: cannot create a sound stream (%s); sound dropped", SDL_GetError()); return nullptr; }
+    auto v = std::make_unique<Voice>();
+    v->gen = xsoundNew(p, gSeeds.next(0, INT32_MAX));
+    v->s = s;
     SDL_SetAudioStreamGain(s, kCentre);
-    SDL_BindAudioStream(gDev, s);   // first: binding gives the stream its output format, needed to put data
-    SDL_PutAudioStreamData(s, pcm.data(), int(pcm.size() * 2));
-    SDL_FlushAudioStream(s);
-    gVoices.push_back(s);
-    return "";
+    int16_t buf[1024];
+    int got = xsoundRender(v->gen, buf, 1024);
+    if (got > 0) SDL_PutAudioStreamData(s, buf, got * 2);
+    if (got < 1024) v->ended = true;
+    SDL_SetAudioStreamGetCallback(s, voiceFill, v.get());
+    gVoices.push_back(std::move(v));
+    return gVoices.back().get();
 }
 
 // --- WAV / Ogg streams ----------------------------------------------------------------------------
@@ -289,15 +333,13 @@ void registerStream(Stream kind, const std::string& path, uint8_t ch) {
     slot = std::move(c);
 }
 
-// Runs one command on the APU thread. Returns why the APU thread dies, or "".
-std::string run(const Cmd& c, const std::shared_ptr<const XSoundParams>& last) {
-    if (c.op == Cmd::PlayLast) return playSound(*last);
-    if (c.op == Cmd::PlaySound) return playSound(*c.sound);
-    if (c.op == Cmd::Register) { registerStream(c.stream, c.path, c.ch); return ""; }
+// Runs one stream command on the APU thread.
+void run(const Cmd& c) {
+    if (c.op == Cmd::Register) { registerStream(c.stream, c.path, c.ch); return; }
     Channel* ch = gCh[int(c.stream)][c.ch].get();
-    if (!ch) return "";
-    if (c.op == Cmd::Loop) { ch->looped = c.value != 0; return ""; }
-    if (!ch->valid) return "";
+    if (!ch) return;
+    if (c.op == Cmd::Loop) { ch->looped = c.value != 0; return; }
+    if (!ch->valid) return;
     SDL_LockAudioStream(ch->s);   // the device thread refills under this lock
     bool bind = false, unbind = false;
     switch (c.op) {
@@ -310,30 +352,42 @@ std::string run(const Cmd& c, const std::shared_ptr<const XSoundParams>& last) {
     SDL_UnlockAudioStream(ch->s);
     if (bind) SDL_BindAudioStream(gDev, ch->s);
     if (unbind) SDL_UnbindAudioStream(ch->s);
-    return "";
 }
 
 void apuLoop() {
-    bool dead = false;
+    static XSoundParams sounds[kQueuedSounds];
+    SDL_AudioStream* bind[kQueuedSounds];
+    std::deque<Cmd> cmds;
+    bool lostLogged = false;
+    std::unique_lock lk(gLock);
     while (gRunning.load()) {
-        for (;;) {
-            Cmd c;
-            std::shared_ptr<const XSoundParams> last;
-            {
-                std::lock_guard g(gLock);
-                if (gQueue.empty()) break;
-                c = std::move(gQueue.front());
-                gQueue.pop_front();
-                last = gLast;
-            }
-            if (dead) continue;   // the reference's APU task had ended: nothing is heard any more
-            if (std::string why = run(c, last); !why.empty()) {
-                dead = true;
-                LOGE("Audio: %s; the APU stopped, as in the reference (no new sounds until restart)", why.c_str());
-            }
+        gWake.wait_for(lk, std::chrono::milliseconds(20), [] { return gSoundCount > 0 || !gQueue.empty() || !gRunning.load(); });
+        // Sounds PLAYed together (one guest frame) start together: wait until none came for 0.3 ms, 2 ms at most.
+        for (auto t0 = Clock::now(); gSoundCount > 0 && gSoundCount < kQueuedSounds;) {
+            auto now = Clock::now();
+            if (now - Clock::time_point(Clock::duration(gLastPlay.load())) >= std::chrono::microseconds(300) ||
+                now - t0 >= std::chrono::milliseconds(2)) break;
+            lk.unlock();
+            std::this_thread::yield();
+            lk.lock();
         }
-        reapVoices();
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        int n = gSoundCount, lost = gSoundsLost;
+        for (int i = 0; i < n; i++) sounds[i] = gSounds[(gSoundHead + i) % kQueuedSounds];
+        gSoundHead = (gSoundHead + n) % kQueuedSounds;
+        gSoundCount = gSoundsLost = 0;
+        cmds.swap(gQueue);
+        lk.unlock();
+
+        for (const Cmd& c : cmds) run(c);
+        cmds.clear();
+        if (lost && !lostLogged) LOGW("Audio: %d PLAYs came faster than the APU took them (queue of %d); dropped", lost, kQueuedSounds);
+        lostLogged = lost > 0;
+        reapVoices();   // first: ended voices must not count against kMaxVoices
+        int b = 0;
+        for (int i = 0; i < n; i++)
+            if (Voice* v = startSound(sounds[i])) bind[b++] = v->s;
+        if (b && !SDL_BindAudioStreams(gDev, bind, b)) LOGW("Audio: cannot start %d sounds (%s); dropped", b, SDL_GetError());
+        lk.lock();
     }
 }
 #endif
@@ -350,7 +404,7 @@ void audioInit() {
     int frames = 0;
     SDL_GetAudioDeviceFormat(gDev, &have, &frames);
     const char* name = SDL_GetAudioDeviceName(gDev);
-    LOGI("Audio: device '%s' opened, %d Hz, %d ch", name ? name : "default", have.freq, have.channels);
+    LOGI("Audio: device '%s' opened, %d Hz, %d ch, %d-frame buffer", name ? name : "default", have.freq, have.channels, frames);
     gRunning = true;
     gThread = std::thread(apuLoop);
 #endif
@@ -359,21 +413,24 @@ void audioInit() {
 void audioShutdown() {
 #if C93_AUDIO_OUT
     if (!gRunning.exchange(false)) return;
+    gWake.notify_one();
     gThread.join();
     for (auto& set : gCh) for (auto& c : set) c.reset();
-    for (SDL_AudioStream* s : gVoices) SDL_DestroyAudioStream(s);
     gVoices.clear();
     SDL_CloseAudioDevice(gDev);
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 #endif
 }
 
-void audioPlay(XSoundParams p) {
+void audioPlay(const XSoundParams& p) {
     if (!gRunning.load(std::memory_order_relaxed)) return;
-    auto s = std::make_shared<const XSoundParams>(std::move(p));
-    std::lock_guard g(gLock);
-    gLast = std::move(s);
-    gQueue.push_back({Cmd::PlayLast});
+    {
+        std::lock_guard g(gLock);
+        if (gSoundCount == kQueuedSounds) gSoundsLost++;
+        else gSounds[(gSoundHead + gSoundCount++) % kQueuedSounds] = p;
+        gLastPlay.store(Clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+    }
+    gWake.notify_one();
 }
 
 // PlayInitializationSounds: sound1 only (sound2 is commented out in the reference).
@@ -388,7 +445,7 @@ void audioPlayInitializationSounds() {
     p.repeatSpeed = 0.5f;
     p.phaserOffset = 0.5f;
     p.phaserSweep = 0.9f;
-    push({Cmd::PlaySound, Stream::Wav, 0, 0, {}, std::make_shared<const XSoundParams>(p)});
+    audioPlay(p);
 }
 
 void audioRegister(Stream s, const std::string& path, uint8_t ch) { push({Cmd::Register, s, ch, 0, path}); }

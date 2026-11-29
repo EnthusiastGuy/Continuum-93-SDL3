@@ -36,7 +36,6 @@ int main(void)
         if (ui_tick())
             break;
         snd_frame();
-        plat_audio_flush();
         event_count = 0;
         c93_present(1);
 

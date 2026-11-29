@@ -9,3 +9,8 @@ dist/
 .DS_Store
 # PRISMFALL save files (settings, high scores) written by the game at run time
 Data/filesystem/programs/prismfall/*.dat
+# PHOSPHOR options written at run time
+Data/filesystem/programs/phosphor/*.dat
+# Claude Code: agent worktrees and per-user settings (skills under .claude/skills stay tracked)
+.claude/worktrees/
+.claude/settings.local.json

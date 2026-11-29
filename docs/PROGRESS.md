@@ -10,6 +10,60 @@ are untested (QEMU has no vc4), so check those first (flicker fix, first-boot re
 the ALSA card choice, laptop touchpads; on the Pi, vc4 bring-up). Still open from phase 9: asm/BASIC suites on
 Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. Branch `feature/bootimage`
 (PC images and D-39 committed as 642c678; the Pi image is not committed yet).
+**Audio (branch `feature/audio`, uncommitted; the user merges later):** the user listens: the jsfxr synth (D-43)
+in PRISMFALL and the boot beep, PHOSPHOR (open `programs/phosphor/phosphor.c`) and its 9 songs (WAV renders in
+the session scratchpad `songs\wav\`), then says what to retune and whether to commit. Retest: `tests\xsound.cmd`
+(expect 118 ok, 0 differ). Open PHOSPHOR items below.
+
+### 2026-11-29 — PHOSPHOR tracker, sample songs, voice leak
+- PHOSPHOR (`Data/filesystem/programs/phosphor/`, docs/TRACKER.md): guest C tracker, 8 channels, instrument
+  editor over every XSound field with sfxr-style and musical generators, order list, blocks, undo, themes, meters;
+  `phplay.c/.h` player library for games (`player_example.c`); song format `.phs` v1. Verified headless in a
+  scratchpad harness (screens, PLAY logs, offline mixes) and booted in the real exe.
+- 8 original songs + `neon_tide` (MIX 26 -> 16) in `phosphor/songs/`: peaks 0.62-0.93, RMS -17.1..-18.5 dB, at
+  most 19 voices at once (measured offline from the PLAY logs). Not heard.
+- `src/audio.cpp`: finished voices were never freed (a resampling stream holds its tail until flushed), so the
+  64-voice cap was hit after ~9 s of music. Now flushed once when synthesis ends. Verified in the real exe (disk
+  audio driver, player_example.c, 65 s): ~1,000 PLAYs all started, 3-13 voices alive.
+- Open in PHOSPHOR (found by the song author, not fixed): instrument VOLUME counts twice (level ~ VOLUME^2);
+  ONESHOT notes still run the gate look-ahead; `J` arp steps drop `N` detune; row-global effects (A/T/M) take the
+  only effect slot. Title screen: three stray teal bar groups right of the scope. The global mouse (reference
+  behaviour) lets clicks in other windows reach the guest (PHOSPHOR's title stops its song on a click).
+
+### 2026-11-29 — PRISMFALL retuned for the jsfxr synth (D-43)
+- `pf_platform.c`: `plat_play(s)` builds and PLAYs at once (priority queue and `plat_audio_flush` gone);
+  `Sfx.volume` is now the intended peak % and plat_play turns it into the absolute gain (wave peak, jsfxr's x2,
+  punch, pulse DC ride). `pf_audio.c`: no priorities or waiting music notes; bass on every beat under the lead;
+  arpeggios are real notes (`snd_arp`, major/pentatonic, queued per frame), one arpeggio per frame; hard drop
+  skips its lock click; saws get duty 1; falling slides retuned so the 20 Hz floor no longer cuts them; noise
+  pitched as a thud. Levels: effects /12, music x9/5.
+- Verified offline (scratchpad `pf/an/pfsnd.py`: mirrors the definitions, renders them with conformance
+  `--xsound` + `C93_XSOUND_WAV`): every sound's peak/length/pitch as designed, no early cut; busiest mixes peak
+  0.63 at default volumes, 1.03 (2-4 clamped samples) at 10/10. Compiled and run headless in the scratchpad
+  harness (Marathon, hard drops, holds, music): up to 3 PLAYs per frame, mix peak 0.36, log clean. Not heard.
+
+### 2026-11-29 — XSound is jsfxr; APU fit for a tracker (D-43, docs/SOUND.md)
+- `src/audio_xsound.cpp` rewritten on jsfxr's sfxr.js (init / initForRepeat / getRawBuffer) under the unchanged
+  PLAY format; every divergence listed in D-43 (phase oscillator, jsfxr square/saw/noise, duty, period vibrato,
+  single arpeggio jump, frequency cutoff, feed-forward flanger per sample, HPF per sample, envelope stages,
+  output-only quantisation, clamping, no normalisation, gain e^v - 1, 60 s cap). Extras kept and put on the phase
+  base, the broken ones fixed (WAVEFOLDING sign, WHISTLE/WARPEDSINE/DETUNEDSINE/PHASEDISTORDETSINE drift,
+  PINKNOISE, RING/LFO duty as Hz). Incremental renderer (`xsoundNew/Render/Delete`), one loop instance per wave
+  x low-pass x flanger.
+- `src/audio.cpp`: each PLAY plays its own definition (fixed 64-entry queue, no allocation, condition variable
+  instead of the 10 ms poll); voices synthesised on SDL's device thread via get callbacks; PLAYs within 0.3 ms
+  (2 ms max) bound together (SDL_BindAudioStreams); bad rate / 65th voice / queue overflow drop and WARN instead
+  of killing the APU.
+- Verified: `tests\xsound.cmd` → `tests/jsfxr/vectors.js` (sfxr.js vendored unchanged, Math.random = .NET Random)
+  59 sounds, 698,626 samples, **0 differ**; 3 refusals; 56 golden extras cases (`tests/jsfxr/golden.txt`, C++
+  self-check) → 118 ok. Programs suite with main's Nov 4 vectors: a01/a02 audio ok, 42/44 (the 2 fs listing
+  failures are the same with the old build: the guest fs gained files since). App: starts, device opens, no
+  audio warnings (log `continuum-xsound.log`); a 4-PLAY chord captured through SDL's disk driver has all four
+  pitches at equal level (each PLAY its own definition), starting in the same 1024-frame buffer.
+- Speed (`conformance --xsound-bench`, PLAN.md Benchmarks): 63.8 → 12.4 ms for 8.26 s of typical sounds
+  (x130 → x666 real time); reading a PLAY definition 20 ns.
+- Not done: no listening by a human; Linux/macOS libm may need `xsound --bless` for the golden extras; the
+  C# oracle's `--xsound` (Audio.cs) is removed.
 
 ### 2026-11-29 — Build/package fixes
 - Data/ was copied by a POST_BUILD step, so it reached `build/<cfg>/Data` only when the exe relinked (prismfall was
