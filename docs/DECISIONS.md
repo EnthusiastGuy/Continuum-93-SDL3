@@ -316,3 +316,77 @@ Measured on the running reference and settled to its usual outcome, deterministi
   Correctly rounded like from_chars; out of range gives inf/0 as .NET does. The old double-then-float fallback is gone.
 - `CMAKE_OSX_DEPLOYMENT_TARGET 13.3`: the first macOS with float `std::to_chars`, which the .NET-style float
   formatting needs. Older Macs are not supported.
+
+## D-38 Bootable PC images: our own minimal Linux, no Mesa, no udev — DECIDED 2026-11-04 (user: "boot as fast as possible and be as small as possible"; keyboard, USB storage, mouse, gamepad)
+- x64 (UEFI + BIOS) and x86 (BIOS + 32-bit UEFI) stick images, `build boot`; Raspberry Pi later. docs/BOOT.md.
+- No distro and no Buildroot: Linux 6.18 LTS from `tinyconfig` + `boot/kernel.config`, all built in, initramfs
+  inside the kernel file (EFI stub: UEFI runs it with no bootloader; syslinux for BIOS). busybox init.
+  The x64 kernel file, everything included, is ~7 MB; kernel to /init 0.33 s, stick mounted at ~0.9 s (QEMU/KVM).
+- No GPU drivers or Mesa (tens of MB, per-vendor firmware): the firmware's framebuffer through simpledrm, SDL's
+  software renderer. The emulator composites on the CPU anyway.
+- SDL is patched for these images only (`boot/sdl-bare.patch`, applied to a separate SDL checkout; the desktop
+  builds are untouched): kmsdrm without libgbm gives a dumb-buffer window framebuffer; evdev without libudev
+  scans /dev/input and rescans on change. Both fill gaps SDL itself leaves (no software path, a "TODO" scan).
+- x86 is built with `-msse2 -mfpmath=sse` (Pentium 4 and later): x87 extended precision would change float results.
+- One FAT32 partition holds the boot files and `Data/` so the stick stays editable from Windows; logs go there too.
+- UEFI: `video=efifb:auto` in the built-in command line, so the EFI stub picks the largest GOP mode (the panel's
+  native one) instead of the firmware's boot mode, which was often small and 4:3: stretched by the monitor and
+  too few lines for the scanlines (user, 2026-11-04). Cost: the CPU renders at native size (CRT ~8 ms at 1080p; above 2.2 Mpx it runs at 1/2).
+
+## D-39 `screenAspect` for stretched screen modes; no CRT on the boot stick — DECIDED 2026-11-04 (user: "manually toggle it until we land on a proper ratio"; "for the boot Continuum, drop the crt filter")
+- Port addition, not in the reference. `screenAspect=auto|4:3|5:4|16:10|16:9|21:9` in init.cfg: the monitor's
+  physical shape. When a screen mode is stretched by the monitor (BIOS 1024x768 on a wide panel), the letterbox
+  canvas becomes 480 x lh with lh = 270 x aspect x outH / outW, so the picture comes out right on the glass.
+  `auto` (the default, and any value it cannot parse) is square pixels: the desktop builds are unchanged.
+- Shift+F11 cycles it and rewrites that one line of init.cfg (F11 alone still toggles fullscreen). Manual because
+  the monitor's scaling mode (stretch or keep aspect) is unknowable: EDID gives the panel's shape, not that.
+- The mouse maps back to 270 lines (main.cpp pollInput). The service view stays square (host pixels).
+- The boot stick's init.cfg is main.cpp's kDefaults with `crtFilter=false` (boot/build.sh extracts it): firmware
+  framebuffers can be large and the CPUs these sticks target small.
+
+## D-40 Raspberry Pi boot image: Raspberry Pi's kernel tree, vc4 KMS, one kernel8.img — DECIDED 2026-11-04 (user: "continue with the raspberry pi images"; Pi 3 onward)
+- Kernel: Raspberry Pi's tree at tag `stable_20261103` (Linux 6.18.60, the PCs' version), not mainline: the Pi 5's
+  RP1 (its USB), the Pi 4's VL805, dwc_otg and the SD controllers work there as on Raspberry Pi OS. Base is their
+  `bcm2711_defconfig` with modules dropped (mod2noconfig), not tinyconfig: the SoC glue (clocks, mailbox, power
+  domains, pinctrl) cannot be tested without hardware, so it is taken whole. Server/debug features, network and
+  other filesystems are switched off in `boot/kernel-rpi.config` (13.2 → 10.5 MB gzip).
+- One arm64 `kernel8.img` (4K pages) for Pi 3, Zero 2 W, 4, 400, 5, 500; the firmware unpacks its gzip.
+- Display: vc4 KMS (`dtoverlay=vc4-kms-v3d`), the Raspberry Pi OS default on every model; the firmware's own
+  framebuffer is legacy-only and has no Pi 5 path. HDMI at the monitor's EDID mode, HDMI audio through ASoC.
+- Firmware files from raspberrypi/firmware 1.20260915 (bootcode.bin, start/fixup for Pi 3, start4/fixup4 for Pi 4;
+  the Pi 5 boots from its EEPROM), full rather than the cut-down `_cd` ones: smaller, but documented for gpu_mem=16.
+- Build: the emulator in an emulated linux/arm64 container (as the linux-arm64 zip, D-32), the kernel
+  cross-built by clang (`LLVM=-16`) in the amd64 one: emulated it would take hours. The initramfs files are staged
+  in the cache volume (`/cache/rpi/root`) so the second container sees them.
+- Two dumb buffers, page-flipped (user, Pi Zero 2 W: "a black flicker which seems to match the frame rate"): SDL's
+  software renderer clears then draws each frame, and vc4 scans out the buffer it draws into. The flip waits for
+  vblank (SDL's own KMSDRM_WaitPageflip), so frames are vsynced. simpledrm accepts flips too (PCs use the same
+  path, checked in QEMU); a driver that refuses them falls back to the old single buffer + DIRTYFB.
+
+## D-41 First-boot resize: copy to RAM, repartition, reformat — DECIDED 2026-11-05 (user: "maybe the user wants to add more files and needs the whole space available")
+- The image stays 64 MB; init grows partition 1 to the whole device on first boot. FAT32 cannot be grown in place,
+  and must stay FAT (Pi firmware and UEFI boot only from FAT), so: files to RAM, MBR size field, `mkdosfs`, files
+  back, `extlinux --install` on PCs (Debian's `syslinux` installer needs mtools + glibc's gconv modules; extlinux
+  is one binary on the mounted partition, same 6.04). busybox mkdosfs leaves hidden sectors at 0: init writes the
+  partition start into both boot sectors (BIOS boot reads it).
+- Only our layout (partition 1, MBR type 0x0C, >64 MB unused after it); a power cut mid-way costs a rewrite of a
+  stick that holds nothing of the user's yet. Copying back without `flush`, then one sync.
+- Init logs its steps to /dev/kmsg; the PC kernel now timestamps its log (`CONFIG_PRINTK_TIME`, common fragment).
+
+## D-42 Pi: the display scales the 480x270 picture; frame-rate log — DECIDED 2026-11-05 (user: mouse lag on Pi Zero 2 W, 4 and 5, "Can we not fix it?")
+- Cause: Halcyon draws its own pointer, so it moves only as fast as whole frames are produced and shown. On a Pi the
+  CPU scaled every frame up to the mode in software (1080p: ~16 MB written into display memory per frame), so
+  frames missed vblank and the frame rate, and with it the lag, fell. Not a proprietary driver: vc4 and dwc_otg are GPL.
+- Fix: in the SDL patch's dumb-buffer mode, a window smaller than the mode goes on a free overlay plane that the
+  display scales (vc4 offers SCALING_FILTER "Nearest Neighbor"; set when present), letterboxed, over a black
+  full-mode buffer on the CRTC. A blocking SetPlane swaps the two window buffers (vc4's commit waits for flip_done).
+  Tried at window creation with a real SetPlane: a driver that refuses keeps today's path (window = mode size).
+  SDL_HINT_MOUSE_NORMAL_SPEED_SCALE = window/shown width keeps the pointer's speed in screen terms.
+- The emulator asks for that small window only when `C93_WINDOW_SCALE=1` (boot init sets it): stock SDL's KMSDRM
+  would instead switch the monitor to the mode closest to the window (640x480), so the Linux zips keep 3x.
+- `Video: N fps over 30 s, slowest frame M ms` every 30 s in continuum.log (host loop, not a hot path).
+- KMSDRM_DirtySurfaces (SDL's reply to SetWindowSize/SetWindowFullscreen, called right after creation) resized the
+  window to the mode; with a scaling plane it now leaves the size alone. Pi 5, before that fix: the plane was found
+  (plane 107, nearest) but the buffers came out 1920x1080, 22.5 fps.
+- Pi 4/5 sound: each HDMI port is its own ALSA card (vc4hdmi0/1) and one without a monitor refuses (ENOTSUPP,
+  "Unknown error 524"); init sets ALSA_CARD to the connected port's card and notes it in kernel.log.

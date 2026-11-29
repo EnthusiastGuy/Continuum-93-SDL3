@@ -2,11 +2,93 @@
 
 Read this first in every session. Update it at the end of every work block.
 
-**Current phase:** 9 — packaging (phases 1–8 done; speed pass done, D-29)
-**Next action:** re-run the asm and BASIC suites on Windows (`conformance --asm`, `--basic`): float literals
-now parse with strtof (D-37); expect 129/129 and 341/341. Then run the linux-arm64 zip on a real Raspberry Pi
-(64-bit OS). The user publishes `dist/continuum93-macos-arm64.zip` and uploads `dist/web/`. Optional web
-follow-ups are in docs/WEB.md. macOS work is on branch `feature/macos` (from `main`), not committed yet.
+**Current phase:** 10 — boot images (D-38, docs/BOOT.md); phase 9 packaging done apart from its open checks below
+**Next action:** the user tries the images on real hardware and sends back `continuum93/logs/` (continuum.log,
+kernel.log) from the stick/card. PCs: `dist/continuum93-boot-x64.zip` (and x86), Secure Boot off; stretched picture:
+Shift+F11 (D-39). Pi: `dist/continuum93-boot-rpi.zip` on an SD card, Pi 3/4/5; its display (vc4), input and sound
+are untested (QEMU has no vc4), so check those first (flicker fix, first-boot resize and the scaled picture D-42: retest on the Zero 2 W, Pi 4, Pi 5; send the fps lines). Fix what real hardware shows (likely: GOP mode on big screens,
+the ALSA card choice, laptop touchpads; on the Pi, vc4 bring-up). Still open from phase 9: asm/BASIC suites on
+Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. Branch `feature/bootimage`
+(PC images and D-39 committed as 642c678; the Pi image is not committed yet).
+
+### 2026-11-29 — Build/package fixes
+- Data/ was copied by a POST_BUILD step, so it reached `build/<cfg>/Data` only when the exe relinked (prismfall was
+  missing from the release). Now its own always-run target `continuum_data`; web relinks when any Data/ file changes.
+  Verified: `build.cmd` with no code change copies prismfall.
+- Docker errors were Docker Desktop not running: `build.cmd` (linux/web/boot) and `package.cmd` now run
+  `docker desktop start` first when `docker info` fails. Verified it starts the engine.
+- Then linux-arm64 failed with `exec format error`: Docker had no QEMU arm64 handler. Needs, once per Docker start,
+  `docker run --rm --privileged tonistiigi/binfmt --install arm64` (the user runs it; the agent was not allowed to).
+  `build.cmd` now prints that hint when an arm64 step fails. linux-x64 builds; web/boot/full package not re-run yet.
+
+### 2026-11-29 — PRISMFALL (guest C game, side task)
+- `Data/filesystem/programs/prismfall/` (open `prismfall.c` from Halcyon's file browser): falling-block game in guest C,
+  ~4.8k lines, unity build (pf_core.h contract; platform/engine/audio/draw/ui). 12 modes, 5 rotation systems, 6
+  randomizers, AI (CPU/versus/hint/attract), keyboard x2 + gamepads, settings/scores in `*.dat` (git-ignored).
+- Verified headless only (scratchpad harness: compile, run real time, scripted keys/pad, PNG shots): every screen,
+  all modes in demo, VS CPU with garbage, pause, results; frames worst ~12 ms. Not verified: real audio, 2P with
+  two humans, the real GUI/Halcyon launch. Not committed.
+
+### 2026-11-05 — Pi mouse lag: hardware-scaled picture, frame-rate log (D-42)
+- User, Pi 5: card resize works. Plane found but unused (DirtySurfaces resized the window; fixed), 22.5 fps before
+  the fix; no sound (HDMI 0's card, monitor on the other port; init now picks the connected port's card). Rebuilt;
+  PCs rechecked in QEMU (x64 BIOS: same path, sound opens, guest shutdown). Pi retest pending.
+- SDL patch: overlay plane scaling for windows smaller than the mode (nearest neighbour), probed at window creation;
+  emulator: `C93_WINDOW_SCALE` (boot init: 1) and a 30 s frame-rate log line. PCs (no overlay on simpledrm) keep
+  the full-mode path: QEMU x64 BIOS 60.0 fps, slowest 16.8 ms, mouse clicks and guest shutdown work; desktop
+  Windows unchanged (3x window). The Pi path is untested until real hardware: the user reports the log lines
+  "KMSDRM: the display scales ..." and "Video: N fps" on the Zero 2 W / Pi 4 / Pi 5, and whether the lag is gone.
+
+### 2026-11-05 — first-boot resize (D-41)
+- init grows partition 1 to the whole device on first boot (RAM copy, MBR size, mkdosfs, copy back, extlinux on
+  PCs). Verified in QEMU: x64 BIOS 512 MB (direct kernel) → 511 MB, then a real BIOS→syslinux boot of the grown
+  disk and a UEFI boot of it reach Halcyon; x64 UEFI 1 GB first boot: grow 0.65 s, Halcyon up; Pi (raspi3b)
+  512 MB: grown, files intact, hidden sectors 2048. init steps are in kernel.log ("c93 init: ..."), timestamped.
+
+### 2026-11-04 — Raspberry Pi boot image (D-40)
+- User, Pi Zero 2 W: boots, Halcyon runs (slow); a black flicker at the frame rate; one boot of four had
+  "kmsdrm not available". Fixed: SDL patch double-buffers with page flips (D-40), init waits up to 5 s for
+  /dev/dri/card0. Checked in QEMU on PCs (x64 BIOS + UEFI, x86 UEFI32): picture, mouse, guest shutdown; the log says
+  "KMSDRM: 1024x768 dumb buffers, page-flipped at vblank". The Pi side needs the user's retest.
+- `build boot rpi` → `dist/continuum93-boot-rpi.zip` (14 MB; 64 MB FAT32 card image): Pi firmware 1.20260915,
+  `kernel8.img` (10.4 MB gzip, Raspberry Pi kernel `stable_20261103` = 6.18.60, initramfs inside), the bcm2710/
+  2711/2712 device trees, the vc4-kms-v3d overlays, config.txt, cmdline.txt. The userland (steps 1-3) builds in
+  linux/arm64 (emulated), the kernel and card (4-5) on amd64 with clang; `boot/build.sh <arch> [userland|image]`.
+- Kernel fragments split: `kernel.config` (common) + `kernel-pc.config` / `kernel-rpi.config`. The x64 kernel
+  .config is byte-identical to before the split (diffed). The initramfs files are now staged in `/cache/<arch>/root`;
+  the duplicate libdrm/libasound list entries are gone. init skips loop/ram block devices.
+- Verified in QEMU 7.2 `raspi3b` (TCG): kernel boots, SD card mounts, emulator starts and stops at "kmsdrm not
+  available" (QEMU applies no overlay: expected), powers down at 3.7 s; dwc_otg finds QEMU's USB keyboard.
+  `boot/test/run.sh ... rpi3` does this. Not verified: vc4 display, HDMI/jack sound, input, Pi 4/5 at all.
+
+### 2026-11-04 — boot images for PCs (D-38)
+- `build boot [x64|x86]` → `dist/continuum93-boot-<x64|x86>.zip` (7.5 / 8 MB): a 64 MB FAT32 stick image. Linux
+  6.18.60 from tinyconfig + `boot/kernel.config`, initramfs in the kernel (busybox init `boot/init`, the emulator,
+  glibc, libdrm, libasound + config, amixer), EFI stub for UEFI, syslinux for BIOS. Builds in Docker
+  (`boot/Dockerfile`, x86 as linux/386); kernel tree and SDL checkout in the `continuum93-boot` volume.
+- `boot/sdl-bare.patch` (SDL 3.4.20, boot builds only): kmsdrm dumb-buffer framebuffer when libgbm is missing;
+  evdev scans /dev/input when built without libudev.
+- Verified in QEMU 7.2/KVM (`boot/test/`): x64 UEFI + BIOS (syslinux), x86 BIOS + 32-bit UEFI → Halcyon up;
+  USB mouse (moves, clicks the dock's power button), USB keyboard (F1 → service mode), HDA audio (beep in the
+  captured wav), Halcyon's Shut down → "shut down cleanly", stick unmounted, VM powers off. Stick found on 5/5
+  repeated boots. Timing (x64): /init at 0.33 s, stick mounted 0.9 s. Halcyon reports ~640 MHz (x64) and
+  ~370–530 MHz (x86) under nested KVM.
+- Fixed on the way: CONFIG_BLOCK (tinyconfig drops it), LEDS for the PlayStation driver, SYSVIPC (ALSA dmix),
+  /etc/group (dmix's audio group), amixer unmute (ALSA starts muted), COMPAT_32BIT_TIME (32-bit glibc futex),
+  zstd -19 for the x86 kernel (a 32-bit zstd cannot do -22).
+- Real wide screen (user): picture stretched, no scanlines: the firmware's small 4:3 boot mode. Now
+  `video=efifb:auto` (largest GOP mode); QEMU switches to 2048x2048, letterboxed, scanlines back (x64 UEFI,
+  x86 UEFI32). CRT cost added to `conformance --crt`: 7.9 ms at 1080p; above 2.2 Mpx video.cpp already runs
+  the filter at 1/2 (1440p: 1280x720, 4K: 1920x1080), so no threading (user: keep it simple). BIOS
+  boots stay 1024x768 4:3 (user: do nothing for now; options if it comes back: EDID via vesadrm +
+  FIRMWARE_EDID and a pixel-aspect letterbox, or a manual aspect= line on the stick).
+- D-39: `screenAspect` in init.cfg, Shift+F11 cycles and saves it; boot sticks ship `crtFilter=false`. Verified in
+  QEMU BIOS (1024x768): 4 x Shift+F11 → 16:9, the picture fills the mode, the stick's init.cfg says
+  `screenAspect=16:9`, the mouse lands where expected (5 x mouse_move 97 91 → pointer at 485,455). Desktop
+  (Windows, D3D11) logs "square pixels (screenAspect=auto)". x64 and x86 images rebuilt.
+- Seen, not fixed: two ALSA underruns at start; once (before the futex fix, not reproduced since) the x86 init
+  did not find the stick within 10 s.
+- Not checked: real PCs, gamepads (no QEMU gamepad), PS/2 laptop keyboards, AC'97/USB audio, BOOTIA32 on a real tablet.
 
 ### 2026-11-04 — macOS build and package (D-37)
 - `./package-macos.sh` on an Apple silicon MacBook Air (macOS 26.6, Apple clang 17, CMake 4.5 from the .dmg,
