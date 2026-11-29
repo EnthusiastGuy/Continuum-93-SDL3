@@ -11,6 +11,24 @@ the ALSA card choice, laptop touchpads; on the Pi, vc4 bring-up). Still open fro
 Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. Branch `feature/bootimage`
 (PC images and D-39 committed as 642c678; the Pi image is not committed yet).
 
+### 2026-11-29 — Build/package fixes
+- Data/ was copied by a POST_BUILD step, so it reached `build/<cfg>/Data` only when the exe relinked (prismfall was
+  missing from the release). Now its own always-run target `continuum_data`; web relinks when any Data/ file changes.
+  Verified: `build.cmd` with no code change copies prismfall.
+- Docker errors were Docker Desktop not running: `build.cmd` (linux/web/boot) and `package.cmd` now run
+  `docker desktop start` first when `docker info` fails. Verified it starts the engine.
+- Then linux-arm64 failed with `exec format error`: Docker had no QEMU arm64 handler. Needs, once per Docker start,
+  `docker run --rm --privileged tonistiigi/binfmt --install arm64` (the user runs it; the agent was not allowed to).
+  `build.cmd` now prints that hint when an arm64 step fails. linux-x64 builds; web/boot/full package not re-run yet.
+
+### 2026-11-29 — PRISMFALL (guest C game, side task)
+- `Data/filesystem/programs/prismfall/` (open `prismfall.c` from Halcyon's file browser): falling-block game in guest C,
+  ~4.8k lines, unity build (pf_core.h contract; platform/engine/audio/draw/ui). 12 modes, 5 rotation systems, 6
+  randomizers, AI (CPU/versus/hint/attract), keyboard x2 + gamepads, settings/scores in `*.dat` (git-ignored).
+- Verified headless only (scratchpad harness: compile, run real time, scripted keys/pad, PNG shots): every screen,
+  all modes in demo, VS CPU with garbage, pause, results; frames worst ~12 ms. Not verified: real audio, 2P with
+  two humans, the real GUI/Halcyon launch. Not committed.
+
 ### 2026-11-05 — Pi mouse lag: hardware-scaled picture, frame-rate log (D-42)
 - User, Pi 5: card resize works. Plane found but unused (DirtySurfaces resized the window; fixed), 22.5 fps before
   the fix; no sound (HDMI 0's card, monitor on the other port; init now picks the connected port's card). Rebuilt;

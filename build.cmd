@@ -34,29 +34,47 @@ cmake --build "%DIR%" || exit /b 1
 echo build: %DIR%\continuum.exe
 exit /b 0
 
+rem :docker  starts Docker Desktop if its engine is not up (it waits until the engine answers)
+:docker
+docker info >nul 2>&1 && exit /b 0
+echo build: starting Docker Desktop
+docker desktop start --timeout 300 >nul 2>&1
+docker info >nul 2>&1 || (echo build: Docker is not running; start Docker Desktop and try again & exit /b 1)
+exit /b 0
+
+rem :noemu <platform>  after a failed arm64 step: "exec format error" there means Docker lost its QEMU handler
+:noemu
+if /i not "%~1"=="arm64" exit /b 0
+echo build: if the log above says "exec format error", arm64 emulation is off. Register it (lasts until Docker restarts):
+echo build:   docker run --rm --privileged tonistiigi/binfmt --install arm64
+exit /b 0
+
 :linux
+call :docker || exit /b 1
 rem arm64 runs emulated (QEMU, built into Docker Desktop): slow the first time, no cross toolchain to keep.
 for %%p in (amd64 arm64) do (
     set "N=%%p"
     if "%%p"=="amd64" set "N=x64"
-    docker build -q --platform linux/%%p -t continuum93-linux:%%p -f "%ROOT%\docker\linux.Dockerfile" "%ROOT%\docker" >nul || exit /b 1
-    call :docked continuum93-linux:%%p build/linux-!N! "cmake -S . -B build/linux-!N! -G Ninja -DCMAKE_BUILD_TYPE=Release" "--platform linux/%%p" || exit /b 1
+    docker build -q --platform linux/%%p -t continuum93-linux:%%p -f "%ROOT%\docker\linux.Dockerfile" "%ROOT%\docker" >nul || (call :noemu %%p & exit /b 1)
+    call :docked continuum93-linux:%%p build/linux-!N! "cmake -S . -B build/linux-!N! -G Ninja -DCMAKE_BUILD_TYPE=Release" "--platform linux/%%p" || (call :noemu %%p & exit /b 1)
 )
 exit /b 0
 
 :web
+call :docker || exit /b 1
 rem The named volume keeps Emscripten's compiled system libraries between runs.
 call :docked emscripten/emsdk:6.0.13 build/web "emcmake cmake -S . -B build/web -DCMAKE_BUILD_TYPE=Release" "-v continuum93-emcache:/emsdk/upstream/emscripten/cache"
 exit /b %errorlevel%
 
 :boot
+call :docker || exit /b 1
 rem Each arch builds in its own container (x86 runs natively as linux/386); the volume keeps the kernel trees.
 rem The Pi: its userland in an emulated arm64 container, then its kernel and image cross-built on amd64.
 for %%a in (amd64:x64:all 386:x86:all arm64:rpi:userland amd64:rpi:image) do for /f "tokens=1-3 delims=:" %%p in ("%%a") do (
     if "%~1"=="" (set "GO=1") else (set "GO=" & if /i "%~1"=="%%q" set "GO=1")
     if defined GO (
-        docker build -q --platform linux/%%p -t continuum93-boot:%%p "%ROOT%\boot" >nul || exit /b 1
-        docker run --rm --platform linux/%%p -v "%ROOT%:/src" -v continuum93-boot:/cache continuum93-boot:%%p sh /src/boot/build.sh %%q %%r || exit /b 1
+        docker build -q --platform linux/%%p -t continuum93-boot:%%p "%ROOT%\boot" >nul || (call :noemu %%p & exit /b 1)
+        docker run --rm --platform linux/%%p -v "%ROOT%:/src" -v continuum93-boot:/cache continuum93-boot:%%p sh /src/boot/build.sh %%q %%r || (call :noemu %%p & exit /b 1)
     )
 )
 exit /b 0

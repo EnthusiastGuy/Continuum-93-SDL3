@@ -134,12 +134,16 @@ if(EMSCRIPTEN)
     -sPTHREAD_POOL_SIZE=4
     --preload-file ${CMAKE_SOURCE_DIR}/Data@/Data
     --shell-file ${CMAKE_SOURCE_DIR}/web/shell.html)
-  set_property(TARGET continuum APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/web/shell.html)
+  # Relink (repack the .data) when any Data/ file changes; CONFIGURE_DEPENDS also catches added files.
+  file(GLOB_RECURSE C93_DATA CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Data/*)
+  set_property(TARGET continuum APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/web/shell.html ${C93_DATA})
 else()
-  # Data/ (OS sources, filesystem) sits next to the exe, as in the original.
-  add_custom_command(TARGET continuum POST_BUILD
+  # Data/ (OS sources, filesystem) sits next to the exe, as in the original. Its own always-run target:
+  # a POST_BUILD step only ran when the exe relinked, so new programs never reached the build folder.
+  add_custom_target(continuum_data ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory   # not _if_different: that needs CMake 3.26
-      ${CMAKE_SOURCE_DIR}/Data $<TARGET_FILE_DIR:continuum>/Data)
+      ${CMAKE_SOURCE_DIR}/Data $<TARGET_FILE_DIR:continuum>/Data
+    VERBATIM)
 endif()
 endif()
 

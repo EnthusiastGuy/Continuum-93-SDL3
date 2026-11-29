@@ -7,3 +7,5 @@ bin/
 obj/
 dist/
 .DS_Store
+# PRISMFALL save files (settings, high scores) written by the game at run time
+Data/filesystem/programs/prismfall/*.dat
