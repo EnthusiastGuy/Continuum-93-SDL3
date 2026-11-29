@@ -19,7 +19,16 @@ Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. 
   `docker desktop start` first when `docker info` fails. Verified it starts the engine.
 - Then linux-arm64 failed with `exec format error`: Docker had no QEMU arm64 handler. Needs, once per Docker start,
   `docker run --rm --privileged tonistiigi/binfmt --install arm64` (the user runs it; the agent was not allowed to).
-  `build.cmd` now prints that hint when an arm64 step fails. linux-x64 builds; web/boot/full package not re-run yet.
+  `build.cmd` now prints that hint when an arm64 step fails.
+- Site: `web/index.html` gets a "BOOT IT" section (x64, x86, Pi boot zips) and a how-to note; package.sh already
+  links every `dist/continuum93-*.zip`. Rebuilt everything (web, linux x64/arm64, boot x64/x86/rpi; macOS zip is
+  still Nov 4's, without prismfall: needs a Mac), packaged, copied `dist/web/` to `\\WebHostFire\web\continuum93`
+  (checked byte for byte). The share had no changes of its own: it matched the Nov 4 package exactly.
+- Live site showed no prismfall: Cloudflare caches `.js`/`.zip` 4 h (`.data` not), so the old continuum.js (old file
+  table) met the new .data. package.sh now stamps every site URL with `?v=<hash of build + zips>` (index.html
+  `@BUILD@`, continuum.html's script tag; shell.html's locateFile passes the query to .wasm/.data). Verified live:
+  stamped continuum.js served fresh (cf MISS) and lists prismfall. The host ignores .htaccess (no COOP headers sent;
+  coi-sw.js covers it).
 
 ### 2026-11-29 — PRISMFALL (guest C game, side task)
 - `Data/filesystem/programs/prismfall/` (open `prismfall.c` from Halcyon's file browser): falling-block game in guest C,

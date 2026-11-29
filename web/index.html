@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Continuum 93 — a fantasy retro computer</title>
-<meta name="description" content="Continuum 93: a fantasy retro computer. Try it in your browser, or download it for Windows, Linux, Raspberry Pi and macOS.">
+<meta name="description" content="Continuum 93: a fantasy retro computer. Try it in your browser, download it for Windows, Linux, Raspberry Pi and macOS, or boot a PC or Pi straight into it.">
 <style>
   :root { --bg: #0b0c16; --panel: #151729; --line: #2a2d4a; --text: #d9dcf2; --dim: #8a8fb5; --accent: #35d6c4; --accent2: #9d6bff; --side: 330px; }
   * { box-sizing: border-box; }
@@ -24,6 +24,7 @@
   .bar button { margin-left: auto; white-space: nowrap; align-self: flex-start; background: none; border: 1px solid var(--line); color: var(--text); font: inherit; padding: 2px 10px; border-radius: 4px; cursor: pointer; }
   .bar button:hover, .bar button:focus-visible { border-color: var(--accent); color: var(--accent); }
   aside h2 { font-size: 15px; letter-spacing: 2px; color: #fff; margin: 0; }
+  aside .sub { margin-top: 18px; }
   aside .lead { color: var(--dim); margin: 0 0 10px; font-size: 13px; }
   .downloads { display: grid; gap: 8px; }
   .dl { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; padding: 9px 12px; background: var(--panel); border: 1px solid var(--line);
@@ -76,6 +77,14 @@
       <a class="dl" href="downloads/continuum93-web.zip"><b>Web</b><span class="size">&nbsp;</span><small>for your own server · open continuum.html</small></a>
     </div>
 
+    <h2 class="sub">BOOT IT</h2>
+    <p class="lead">no OS needed · write the <code>.img</code> to a USB stick or SD card</p>
+    <div class="downloads">
+      <a class="dl" href="downloads/continuum93-boot-x64.zip"><b>PC, 64-bit</b><span class="size">&nbsp;</span><small>USB stick · UEFI and BIOS</small></a>
+      <a class="dl" href="downloads/continuum93-boot-x86.zip"><b>PC, 32-bit</b><span class="size">&nbsp;</span><small>USB stick · BIOS and 32-bit UEFI · Pentium 4 / Atom and later</small></a>
+      <a class="dl" href="downloads/continuum93-boot-rpi.zip"><b>Raspberry Pi</b><span class="size">&nbsp;</span><small>SD card or USB · Pi 3, Zero 2 W, 4, 400, 5, 500</small></a>
+    </div>
+
     <a class="rx" href="https://continuum.tape-drive.xyz/">
       <b>Liked this machine? Boot a whole retro OS next.</b>
       <small>Continuum RX, the Retro OS Engine: a full desktop live in your browser. Nothing to install, nothing to choose. (Pre-release preview.)</small>
@@ -87,6 +96,11 @@
       macOS: not signed yet; right-click <code>continuum</code> &gt; Open the first time
       (or <code>xattr -dr com.apple.quarantine Continuum93</code>).
       Settings: <code>Data/init.cfg</code> (<code>crtFilter=false</code> turns the CRT look off).
+    </p>
+    <p class="notes">
+      Boot images: write the <code>.img</code> with Rufus (DD mode), balenaEtcher, Raspberry Pi Imager
+      (Use custom) or <code>dd</code>. PCs: turn Secure Boot off, then pick the stick in the boot menu (F12, F11, F8 or Esc).
+      The first boot grows the partition to fill the stick (once). Picture squashed? <code>Shift+F11</code>.
     </p>
   </aside>
 </div>
@@ -100,7 +114,7 @@
   if (window.frameElement && window.frameElement.id === 'screen') {
     document.body.textContent = 'Continuum 93 could not be found on this server (play/continuum.html is missing).';
   } else if (self.crossOriginIsolated || !('serviceWorker' in navigator) || sessionStorage.getItem('coi-reloaded')) {
-    frame.src = 'play/continuum.html';
+    frame.src = 'play/continuum.html?v=@BUILD@';   // @BUILD@: package.sh's hash of the build, a new URL per build
     frame.addEventListener('load', function () { frame.contentWindow.focus(); });
   } else {
     sessionStorage.setItem('coi-reloaded', '1');

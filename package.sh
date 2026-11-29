@@ -4,6 +4,7 @@
 #                   dist/continuum93-<platform>.zip   Windows*, Linux x64, Linux arm64, web
 #                   dist/web/                         the site: plays in the browser, links the zips
 #   (* the Windows zip comes from package.cmd's build; macOS: ./package-macos.sh on a Mac, then run this again)
+#   Boot images (dist/continuum93-boot-*.zip, from `build boot`) are not rebuilt here, only linked into the site.
 # Each zip: Continuum93/ with the program, a clean Data/ from the repo (never the build folder's, which holds
 # local settings), README.md and LICENSE. Zipping runs in the emsdk container so every host makes the same zips.
 set -e
@@ -40,10 +41,16 @@ if [ -f build/web/continuum.wasm ]; then
         build/web/continuum.data web/.htaccess web/_headers   # the headers it needs, for Apache / Netlify
     echo "package: dist/continuum93-web.zip"
     # The site: the page, the header files and the service worker; the machine in play/; every zip in downloads/.
+    # Cloudflare (and browsers) cache .js and .zip for hours: every URL carries ?v=<hash of the files>, so an
+    # upload is seen at once and an old continuum.js never meets a new continuum.data (the shell passes ?v= on).
+    H=$(cat build/web/continuum.* dist/continuum93-*.zip | md5sum | cut -c1-10)
     mkdir -p dist/web/play dist/web/downloads
-    sed "s/@VERSION@/$V/g" web/index.html > dist/web/index.html
+    sed -e "s/@VERSION@/$V/g" -e "s/@BUILD@/$H/g" -e "s/\(href=\"downloads\/[^\"]*\.zip\)\"/\1?v=$H\"/g" \
+        web/index.html > dist/web/index.html
     cp web/coi-sw.js web/.htaccess web/_headers dist/web/
-    cp build/web/continuum.html build/web/continuum.js build/web/continuum.wasm build/web/continuum.data dist/web/play/
+    cp build/web/continuum.js build/web/continuum.wasm build/web/continuum.data dist/web/play/
+    sed "s/src=\"\{0,1\}continuum\.js\"\{0,1\}/src=\"continuum.js?v=$H\"/" build/web/continuum.html > dist/web/play/continuum.html
+    grep -q "continuum.js?v=$H" dist/web/play/continuum.html || { echo "package: no continuum.js script tag to stamp"; exit 1; }
     cp dist/continuum93-*.zip dist/web/downloads/
     echo "package: dist/web/ (upload its contents as they are)"
 else

@@ -21,6 +21,8 @@
     canvas: document.getElementById('canvas'),
     setStatus: function (s) { statusEl.textContent = s; statusEl.hidden = !s; },
     monitorRunDependencies: function (left) { if (!left && self.crossOriginIsolated) Module.setStatus(''); },
+    // The site loads this page as continuum.html?v=<build>: pass it on, so caches never mix two builds' files.
+    locateFile: function (path, dir) { return dir + path + location.search; },
   };
   // Threads need SharedArrayBuffer, which browsers give only to cross-origin isolated pages.
   if (!self.crossOriginIsolated)
