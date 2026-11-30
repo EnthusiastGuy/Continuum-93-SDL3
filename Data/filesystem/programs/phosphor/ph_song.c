@@ -287,7 +287,7 @@ void song_draw(void)
 
 /* ------------------------------------------------------------------------------------------ disk */
 
-#define DISK_MAX 96
+#define DISK_MAX 160
 static char disk_names[DISK_MAX][28];
 static int disk_count, disk_sel, disk_scroll, disk_info_for = -1;
 static char disk_pending[32], disk_name[24];
@@ -304,7 +304,7 @@ void disk_scan(void)
 {
     int folders = 0, total, i;
     char *p;
-    if (!disk_list_buf) disk_list_buf = (unsigned char *)malloc(8192);
+    if (!disk_list_buf) disk_list_buf = (unsigned char *)malloc(16384);
     disk_count = 0;
     disk_info_for = -1;
     if (!c93_dir_exists("programs/phosphor/songs")) return;

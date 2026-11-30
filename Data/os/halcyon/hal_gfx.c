@@ -75,6 +75,16 @@ void build_ui_palette(void)
         ui_set(K_PAINT + i, paint_rgb[i][0], paint_rgb[i][1], paint_rgb[i][2]);
     for (int i = 0; i < 16; i++)                    /* sparks: deep accent -> white hot */
         ui_set(K_SPARK + i, mix(a[0] / 3, 255, i * 17), mix(a[1] / 3, 255, i * 17), mix(a[2] / 3, 255, i * 17));
+
+    /* Scribe: a dark neon scheme; selection, headings and the current line number follow the theme */
+    ui_set(S_BG, 10, 12, 24);        ui_set(S_GUT, 16, 18, 34);       ui_set(S_LNUM, 66, 74, 108);
+    ui_set(S_CURL, 22, 26, 48);      ui_set(S_SELB, a[0] / 3 + 16, a[1] / 3 + 18, a[2] / 3 + 30);
+    ui_set(S_FINDB, 120, 88, 18);    ui_set(S_TEXT, 212, 218, 236);   ui_set(S_KEY, 255, 105, 180);
+    ui_set(S_TYPE, 100, 200, 255);   ui_set(S_FUNC, 120, 235, 160);   ui_set(S_NUM, 255, 180, 90);
+    ui_set(S_STR, 236, 220, 110);    ui_set(S_COM, 96, 108, 150);     ui_set(S_PRE, 185, 135, 255);
+    ui_set(S_OP, 150, 170, 210);     ui_set(S_CONST, 255, 140, 110);  ui_set(S_LABEL, 255, 210, 100);
+    ui_set(S_HEAD, mix(a[0], 255, 90), mix(a[1], 255, 90), mix(a[2], 255, 90));
+    ui_set(S_BRACE, 235, 235, 255);  ui_set(S_BRACKB, 60, 70, 130);
 }
 
 static int tri(int t) { t &= 255; return t < 128 ? t * 2 : (255 - t) * 2; }   /* 0..254 triangle wave */

@@ -13,7 +13,60 @@ Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. 
 **Audio (branch `feature/audio`, uncommitted; the user merges later):** the user listens: the jsfxr synth (D-43)
 in PRISMFALL and the boot beep, PHOSPHOR (open `programs/phosphor/phosphor.c`) and its 9 songs (WAV renders in
 the session scratchpad `songs\wav\`), then says what to retune and whether to commit. Retest: `tests\xsound.cmd`
-(expect 118 ok, 0 differ). Open PHOSPHOR items below.
+(expect 118 ok, 0 differ). Open PHOSPHOR items below. AFTERGLOW (jukebox, below; uncommitted): the user opens
+`programs/afterglow/afterglow.c` from Halcyon, listens, and says what to change. Scribe (Halcyon's new editor, D-44):
+the user tries it in the real exe (dock icon or any .txt).
+
+### 2026-11-30 — Generated song library (140 songs for AFTERGLOW and PHOSPHOR)
+- `phosphor/songs/` now holds 140 generated songs next to the 9 shipped ones (and sfx_bank). Composer: this session's scratchpad
+  `songs/gen.py` (uses the shipped songs' writer `phs.py`): 16 styles (chiptune, synthwave, ambient, funk, march,
+  techno, ballad, lofi, eurodance, jig, dungeon, boss, space, bossa, puzzle, ska) with their own instruments, drum
+  and bass patterns, diatonic progressions (7ths for lofi/bossa), motif-based melodies (chord tones on strong
+  beats, cadences on root/third, vibrato on long notes, glides), harmony/echo/arp/pad/skank channels, fills and
+  crashes, intro/verse/chorus/bridge/outro forms of about 85 s; original titles. `gen_manifest.json` maps index ->
+  file; `batch.sh first count` composes, renders in parallel through the real player (harness), and `automix.py`
+  sets MIX for -17.5 dB RMS with peaks <= 0.92.
+- Checked per song: parses (independent reader), 0 notes out of key, strong-beat chord tones, bass roots/fifths,
+  length 80-90 s, peak/RMS/voice count from a real render (9-25 voices; a J arpeggio on long bells made 59, so
+  bells play broken chords instead). Not listened to by a human.
+- Limits raised for the bigger library: AFTERGLOW 160 tracks (16 KB listing), PHOSPHOR's disk browser 160 files
+  (16 KB listing; `c93_list_dir` does not bound its writes). AFTERGLOW with 113 songs: scan hidden by the intro,
+  list scrolls, last track plays (headless).
+
+### 2026-11-30 — Scribe, Halcyon's text editor (replaces the Reader; D-44)
+- `Data/os/halcyon/hal_edit.c` (~1.1k lines, included by hal_apps.c): tabs (6 docs, 12 KB of background text),
+  toolbar (new, save, undo, redo, cut, copy, paste, find, go to, document map) with hints in the status bar,
+  syntax colours for C, assembly, BASIC, Markdown and plain text (ALL CAPS headings, rules, bullets), line numbers,
+  current-line, selection, find-match and bracket highlights, a document map, undo/redo (typing joins per word),
+  clipboard, find bar with match count (F3 / Shift+F3), go to line, save / save as (Ctrl+S / Ctrl+Shift+S), CRLF and
+  UTF-8 BOM kept as found, auto-indent, smart Home, Tab/Shift+Tab indent, Ctrl+D duplicate line, Ctrl+Tab tabs,
+  right-click menu, unsaved-close guard. Opens from: double-click any text file (24 extensions now count as text),
+  Drawers' right-click "Edit in Scribe" (any file), the dock (new icon), the Halcyon menu, the desktop Read me.
+  An unchanged document is re-read after a program runs.
+- Limits: 40 KB per document (the old Reader's buffer; `afterglow.c` at 56 KB does not open), US keyboard layout,
+  one undo history (cleared on tab switch), no word wrap or replace yet.
+- Verified headless (scratchpad `hal/e2-e5`, `gen.py` types text): open, type, auto-indent, select, find, undo,
+  open an .asm from Drawers' menu, new tab, type C, save as `tests/demo.c` (file checked, then removed), go to
+  line, every colour scheme. Not checked: the real exe, mouse drag-selection, the HAL_SCENE test builds.
+- `programs/afterglow/info.txt`: the jukebox's manual.
+
+### 2026-11-29 — AFTERGLOW jukebox (guest C, side task)
+- `Data/filesystem/programs/afterglow/afterglow.c` (~1.5k lines, one file, includes `../phosphor/phplay.c`): a
+  playlist of every song in `phosphor/songs/` (pieces under 10 s, i.e. `sfx_bank`, are skipped), LED clock
+  (elapsed/remaining), title marquee, seek and volume sliders, Z X C V B transport, shuffle, repeat off/all/one,
+  channel mixer (mute, right-click solo), four visualisers (spectrum, scope with trails, tracker rows, VU needles),
+  four skins, full screen (palette-cycled plasma or copper bars + starfield, sine scroller, mirrored spectrum),
+  screensaver after 60 s idle, CRT power-on intro with the jingle pack's POWER UP cue, settings in
+  `afterglow.dat` (git-ignored). Two layers: UI on page 1 (the top one), backdrop on page 0.
+- Song length and seeking: `walk()` follows the sequencer (A/T/B/C, no wrap) to get one pass and each order's start,
+  speed and tempo; songs play with `ph.loop = 0`, a track ends when the player stops or one pass + 1.5 s is over
+  (songs that jump back on themselves, like the jingle pack's stop slot).
+- Visualisers are driven by what was PLAYed (no audio readback), with automatic gain.
+- PHOSPHOR's glyph tables moved to `phosphor/phfont.h` (shared); PHOSPHOR rebuilt and its title screen checked.
+- Verified headless only (harness in this session's scratchpad `harness/`, scripts `ag/s1-s3.txt`): every view,
+  skin and full-screen mode; next/prev, seek by keys and by dragging, pause/resume, double-click, mute, the
+  automatic move to the next track at a song's end; guest CPU 1-6% of a frame. Not checked: the real exe through
+  Halcyon, real audio, the Pi.
 
 ### 2026-11-29 — PHOSPHOR tracker, sample songs, voice leak
 - PHOSPHOR (`Data/filesystem/programs/phosphor/`, docs/TRACKER.md): guest C tracker, 8 channels, instrument

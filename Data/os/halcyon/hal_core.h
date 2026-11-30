@@ -29,13 +29,23 @@
 #define WS_FONT_L     ((unsigned char *)0x054000)
 #define WS_DIRS       ((char *)0x058000)          /* 8 directory listings of 3 KB */
 #define WS_DIR_SIZE   3072
-#define WS_TEXT       ((char *)0x05E000)          /* Reader document (40 KB) */
+#define WS_TEXT       ((char *)0x05E000)          /* Scribe: the document being edited (40 KB) */
 #define WS_TEXT_MAX   40900
 #define WS_LISTING    ((char *)0x068000)          /* raw directory listing scratch (8 KB) */
 #define WS_LISTING_MAX 8000
 #define WS_CANVAS     ((unsigned char *)0x06A000) /* Sketch canvas */
 #define CANVAS_W      200
 #define CANVAS_H      112
+/* Scribe's other areas sit between the OS image (it may grow to 0x046FFF) and the C stack (bootproto.h) */
+#define WS_SCRIBE     0x047000                    /* the image must end below this */
+#define WS_STASH      ((char *)0x047000)          /* documents in background tabs, back to back (12 KB) */
+#define WS_STASH_MAX  12288
+#define WS_UNDO       ((char *)0x04A000)          /* undo bytes (6 KB) */
+#define WS_UNDO_MAX   6144
+#define WS_CLIP       ((char *)0x04B800)          /* clipboard (2 KB) */
+#define WS_CLIP_MAX   2048
+#define WS_LINES      ((unsigned short *)0x04C000)  /* line starts of the active document (6 KB) */
+#define WS_LINES_MAX  3072
 
 /* ---------------------------------------------------------------- palette of the UI layers (1-3) */
 
@@ -58,6 +68,13 @@ enum
     K_PAINT = 100,      /* 16 paint colours */
     K_SPARK = 116,      /* 16 spark fade steps */
     K_SWATCH = 132      /* 6 theme swatches */
+};
+
+/* Scribe's syntax colours */
+enum
+{
+    S_BG = 140, S_GUT, S_LNUM, S_CURL, S_SELB, S_FINDB, S_TEXT, S_KEY, S_TYPE, S_FUNC, S_NUM, S_STR, S_COM, S_PRE,
+    S_OP, S_CONST, S_LABEL, S_HEAD, S_BRACE, S_BRACKB
 };
 
 /* Backdrop palette (layer 0) */
@@ -147,7 +164,7 @@ void build_backdrop_rows(int y0, int y1);
 void animate_backdrop(void);
 Win *open_app(int app, int fromx, int fromy);
 Win *open_drawer(const char *path, int fromx, int fromy);
-void open_reader(const char *path, int fromx, int fromy);
+void open_text(const char *path, int fromx, int fromy);          /* Scribe, the text editor */
 void close_window(Win *w);
 void focus_window(Win *w);
 Win *active_window(void);

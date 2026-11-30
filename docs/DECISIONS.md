@@ -494,3 +494,15 @@ tolerance was needed, MSVC vs node 24). 3 refused definitions refused. 56 extras
 phaser, bit depths, the 60 s cap) are golden: `tests/jsfxr/golden.txt` holds the C++'s own sample count and
 FNV-1a per case (self-consistency only; another libm may need `xsound --bless`). The C# oracle's
 `--xsound` (tests/oracle/Audio.cs) is retired.
+
+## D-44 Halcyon's memory map makes room for Scribe — DECIDED 2026-11-30 (user: "extend the OS's simple notepad")
+- Scribe (the editor that replaced the Reader, `hal_edit.c`) grew the OS image from ~171 KB to ~257 KB, past the
+  old 0x03FFFF limit. New map (`bootproto.h`, `hal_core.h`): image 0x000000-0x046FFF; Scribe's background-tab stash
+  (12 KB), undo bytes (6 KB), clipboard (2 KB) and line table (6 KB) at 0x047000-0x04D7FF; the C stack keeps
+  0x04D800-0x04EFFF (6 KB; Halcyon's deepest locals are under 2 KB). The stack top (0x04F000) is unchanged.
+- Guard: Scribe refuses to open (toast) if `__heap_start` passes 0x047000, so a later image growth fails loudly
+  instead of overwriting tabs.
+- Typing reads key states with a US layout, not the typed-character buffer: reading that buffer halts the machine
+  on any char above 255 (a reference quirk, ints_input.cpp), which an always-listening OS editor would hit.
+- The shared 5x7 font moved to `Data/filesystem/lib/pixfont.h` (PHOSPHOR, AFTERGLOW, Scribe) and gained real
+  lower case (`gx_lower5`); Scribe also swaps in real `{ } ~` where PHOSPHOR keeps icons.

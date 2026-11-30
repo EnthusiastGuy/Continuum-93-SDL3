@@ -8,7 +8,7 @@
  *   - four video layers: palette-cycled backdrop, desktop icons, windows, and a top layer for the
  *     menu bar, dock, menus, pointer and effects
  *   - side-rail windows that snap magnetically and fold across themselves like an accordion
- *   - Drawers (files), Reader, Pulse (system monitor), Calc, Sketch, Prefs and About
+ *   - Drawers (files), Scribe (text editor), Pulse (system monitor), Calc, Sketch, Prefs and About
  *   - runs .asm, .c and .bas programs, and resumes exactly where it was afterwards
  *
  * Build variants: define HAL_SCRIPT to run headless with scripted input for HAL_FRAMES frames (used by
@@ -161,14 +161,8 @@ void reload_drawers(void)
             w->sel = sel < w->count ? sel : -1;
             w->scroll = scroll;
         }
-        if (w->app == APP_READER && w == reader_win && reader_path[0])
-        {
-            int scroll = w->scroll;
-            char path[160];
-            strcpy(path, reader_path);
-            open_reader(path, w->x, w->y);
-            w->scroll = scroll;
-        }
+        if (w->app == APP_READER && w == reader_win)
+            ed_after_run();
     }
 }
 
@@ -207,13 +201,13 @@ void script_input(void)
     return;
 #elif HAL_SCENE == 3
     /* Reader showing this very source file, plus a drawer with its right-click menu */
-    if (f == 2) { open_reader("../os/halcyon/hal_wm.c", 200, 120); if (reader_win) { reader_win->x = 150; reader_win->y = 30; reader_win->w = 320; reader_win->h = 196; reader_win->scroll = 140; } }
+    if (f == 2) { open_text("../os/halcyon/hal_wm.c", 200, 120); if (reader_win) { reader_win->x = 150; reader_win->y = 30; reader_win->w = 320; reader_win->h = 196; docs[ad].top = 140; } }
     if (f == 4) { Win *w = open_drawer("programs", 30, 60); if (w) { w->x = 8; w->y = 40; w->rail_right = 1; } }
     if (f == 12) { Win *w = find_app(APP_DRAWERS); w->sel = 4; mouse_x = 70; mouse_y = 104; }
     if (f == 13) { mouse_b = 2; }
     if (f >= 14) { mouse_x = 90; mouse_y = 118; }
     test_probe[2] = popup_open;
-    test_probe[3] = reader_lines;
+    test_probe[3] = nlines;
     return;
 #elif HAL_SCENE == 4
     /* run a program: Halcyon must hand the request to the boot selector through the mailbox */
@@ -304,7 +298,8 @@ void handle_input(void)
         ripple(mouse_x, mouse_y);
 
     /* keyboard: Tab cycles windows, everything else goes to the active window */
-    if (key_pressed(C93_KEY_TAB) && zcount > 1)
+    Win *act = active_window();
+    if (key_pressed(C93_KEY_TAB) && zcount > 1 && !(act && act->app == APP_READER))   /* Scribe keeps Tab */
         focus_window(&wins[zorder[0]]);
     else if (menu_open < 0 && !popup_open)
     {
