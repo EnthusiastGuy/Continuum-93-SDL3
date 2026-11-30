@@ -27,8 +27,8 @@
 #define ED_MAP_W  34
 #define ED_HL     1024          /* longest line coloured; the rest is plain */
 
-enum { L_TEXT, L_C, L_ASM, L_BAS, L_MD, L_COUNT };
-static const char *lang_names[L_COUNT] = { "Plain text", "C", "Assembly", "BASIC", "Markdown" };
+enum { L_TEXT, L_C, L_ASM, L_BAS, L_MD, L_LUA, L_COUNT };
+static const char *lang_names[L_COUNT] = { "Plain text", "C", "Assembly", "BASIC", "Markdown", "Lua" };
 
 typedef struct
 {
@@ -412,6 +412,7 @@ static int ed_lang_of(const char *p)
     if (str_ieq_suffix(p, ".asm") || str_ieq_suffix(p, ".inc") || str_ieq_suffix(p, ".s")) return L_ASM;
     if (str_ieq_suffix(p, ".bas")) return L_BAS;
     if (str_ieq_suffix(p, ".md")) return L_MD;
+    if (str_ieq_suffix(p, ".lua")) return L_LUA;
     return L_TEXT;
 }
 
@@ -634,6 +635,8 @@ static const char *c_types[] = { "int", "char", "short", "long", "unsigned", "si
 static const char *bas_keys[] = { "PRINT", "INPUT", "IF", "THEN", "ELSE", "ELSEIF", "ENDIF", "END", "FOR", "TO", "STEP",
     "NEXT", "WHILE", "WEND", "DO", "LOOP", "UNTIL", "GOTO", "GOSUB", "RETURN", "LET", "DIM", "AND", "OR", "NOT",
     "MOD", "CLS", "SUB", "FUNCTION", "CALL", "DATA", "READ", "RESTORE", "STOP", "SELECT", "CASE", "CONST" };
+static const char *lua_keys[] = { "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
+    "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "self" };
 
 static int word_in(const char **list, int count, const char *s, int n, int nocase)
 {
@@ -658,11 +661,12 @@ static int str_end(const char *s, int i, int n)
     return i < n ? i + 1 : n;
 }
 
-static void hl_c(const char *s, int n, unsigned char *col, int *blk)
+/* C, or Lua (lua = 1: -- comments, Lua keywords, no preprocessor or block comments) */
+static void hl_c(const char *s, int n, unsigned char *col, int *blk, int lua)
 {
     int i = 0, pre = 0, j;
     while (i < n && (s[i] == ' ' || s[i] == '\t')) i++;
-    if (i < n && s[i] == '#' && !*blk) pre = 1;
+    if (i < n && s[i] == '#' && !*blk && !lua) pre = 1;
     i = 0;
     while (i < n)
     {
@@ -674,8 +678,8 @@ static void hl_c(const char *s, int n, unsigned char *col, int *blk)
             if (j < n) { j += 2; *blk = 0; }
             paint(col, i, j, S_COM); i = j; continue;
         }
-        if (c == '/' && i + 1 < n && s[i + 1] == '/') { paint(col, i, n, S_COM); return; }
-        if (c == '/' && i + 1 < n && s[i + 1] == '*') { *blk = 1; paint(col, i, i + 2, S_COM); i += 2; continue; }
+        if (i + 1 < n && (lua ? c == '-' && s[i + 1] == '-' : c == '/' && s[i + 1] == '/')) { paint(col, i, n, S_COM); return; }
+        if (!lua && c == '/' && i + 1 < n && s[i + 1] == '*') { *blk = 1; paint(col, i, i + 2, S_COM); i += 2; continue; }
         if (c == '"' || c == '\'') { j = str_end(s, i, n); paint(col, i, j, S_STR); i = j; continue; }
         if (is_digit(c) || (c == '.' && i + 1 < n && is_digit(s[i + 1])))
         {
@@ -687,7 +691,8 @@ static void hl_c(const char *s, int n, unsigned char *col, int *blk)
             int caps = 1, k;
             for (j = i; j < n && is_id(s[j]); j++) if (s[j] >= 'a' && s[j] <= 'z') caps = 0;
             for (k = j; k < n && s[k] == ' '; k++) ;
-            int cl = pre ? S_PRE : word_in(c_keys, 27, s + i, j - i, 0) ? S_KEY : word_in(c_types, 20, s + i, j - i, 0) ? S_TYPE :
+            int cl = pre ? S_PRE : word_in(lua ? lua_keys : c_keys, lua ? 23 : 27, s + i, j - i, 0) ? S_KEY :
+                     !lua && word_in(c_types, 20, s + i, j - i, 0) ? S_TYPE :
                      k < n && s[k] == '(' ? S_FUNC : caps && j - i > 1 ? S_CONST : S_TEXT;
             paint(col, i, j, cl); i = j; continue;
         }
@@ -797,7 +802,8 @@ static void hl_line(const char *s, int n, unsigned char *col, int lang, int *st)
     if (n > ED_HL) n = ED_HL;
     switch (lang)
     {
-        case L_C: hl_c(s, n, col, st); break;
+        case L_C: hl_c(s, n, col, st, 0); break;
+        case L_LUA: { int z = 0; hl_c(s, n, col, &z, 1); break; }
         case L_ASM: hl_asm(s, n, col); break;
         case L_BAS: hl_bas(s, n, col); break;
         case L_MD: hl_md(s, n, col, st); break;
@@ -838,7 +844,7 @@ static int ed_bracket(int *other)
 
 /* ================================================================ drawing */
 
-static int lang_color(int l) { return l == L_C ? K_CSRC : l == L_ASM ? K_ASM : l == L_BAS ? K_BAS : l == L_MD ? SEC(10) : K_TEXTDOC; }
+static int lang_color(int l) { return l == L_C ? K_CSRC : l == L_ASM ? K_ASM : l == L_BAS ? K_BAS : l == L_MD ? SEC(10) : l == L_LUA ? K_LUA : K_TEXTDOC; }
 
 static void ed_icon(int t, int x, int y, int c)
 {

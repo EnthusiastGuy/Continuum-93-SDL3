@@ -65,7 +65,7 @@ void build_ui_palette(void)
     ui_set(K_FOLDER, 250, 196, 80);   ui_set(K_FOLDER_HI, 255, 230, 150); ui_set(K_FOLDER_LO, 180, 120, 40);
     ui_set(K_ASM, 120, 230, 120);     ui_set(K_CSRC, 90, 170, 255);       ui_set(K_BAS, 255, 150, 70);
     ui_set(K_TEXTDOC, 200, 205, 225); ui_set(K_IMG, 210, 120, 255);       ui_set(K_FONT, 60, 220, 200);
-    ui_set(K_OTHER, 140, 145, 170);
+    ui_set(K_OTHER, 140, 145, 170);   ui_set(K_LUA, 110, 130, 255);
     ui_set(K_RED, 255, 85, 100);      ui_set(K_AMBER, 255, 190, 60);      ui_set(K_GREEN, 90, 220, 120);
     ui_set(K_WHITE, 255, 255, 255);   ui_set(K_BLACK, 0, 0, 0);
 
@@ -259,6 +259,7 @@ static int kind_color(int kind)
         case FK_ASM: return K_ASM;
         case FK_C: case FK_H: return K_CSRC;
         case FK_BAS: return K_BAS;
+        case FK_LUA: return K_LUA;
         case FK_TEXT: return K_TEXTDOC;
         case FK_IMG: return K_IMG;
         case FK_FONT: return K_FONT;

@@ -63,7 +63,7 @@ enum
     K_HOT,              /* hover highlight */
     K_RAINBOW = 58,     /* 8 cycling hues 58..65 */
     K_FOLDER = 66, K_FOLDER_HI, K_FOLDER_LO, K_ASM, K_CSRC, K_BAS, K_TEXTDOC, K_IMG, K_FONT, K_OTHER,
-    K_RED, K_AMBER, K_GREEN, K_WHITE, K_BLACK,
+    K_RED, K_AMBER, K_GREEN, K_WHITE, K_BLACK, K_LUA,
     K_CHART = 84,       /* 16 chart colours */
     K_PAINT = 100,      /* 16 paint colours */
     K_SPARK = 116,      /* 16 spark fade steps */
@@ -122,7 +122,7 @@ typedef struct
 } Win;
 
 /* File kinds */
-enum { FK_DIR, FK_ASM, FK_C, FK_H, FK_BAS, FK_TEXT, FK_IMG, FK_FONT, FK_OTHER };
+enum { FK_DIR, FK_ASM, FK_C, FK_H, FK_BAS, FK_TEXT, FK_IMG, FK_FONT, FK_OTHER, FK_LUA };   /* stored in halcyon.desk: append only */
 
 typedef struct
 {

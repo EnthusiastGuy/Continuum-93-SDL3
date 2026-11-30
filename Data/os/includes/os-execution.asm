@@ -1,4 +1,4 @@
-; Takes the path to a valid *.asm or *.c file, compiles and loads it in memory
+; Takes the path to a valid *.asm, *.c or *.lua file, compiles and loads it in memory
 ; then starts it by calling the start address
 
 .CompileAndExecuteASMFile
@@ -9,8 +9,14 @@
         LD Z, 0xC0                  ; Build (assembly)
         CALLR .IsCSourceFile
         CP Y, 1
-        JR NZ, .compile_selected_file
+        JR NZ, .check_lua_file
         LD Z, 0xC2                  ; Build C
+        JR .compile_selected_file
+.check_lua_file
+        CALLR .IsLuaSourceFile
+        CP Y, 1
+        JR NZ, .compile_selected_file
+        LD Z, 0xC3                  ; Build Lua (D-46)
 .compile_selected_file
         LD ABC, .CurrentFileFullPath
 		INT 0, Z                    ; Compile target program
@@ -57,6 +63,40 @@
         JR NZ, .is_c_done
         LD Y, 1
 .is_c_done
+        RET
+
+; Checks whether .CurrentFileFullPath ends in ".lua" (any case)
+; output: Y = 1 if it does, 0 otherwise (uses MNO, P)
+.IsLuaSourceFile
+        LD Y, 0
+        LD MNO, .CurrentFileFullPath
+.is_lua_find_end
+        CP (MNO), 0
+        JR Z, .is_lua_found_end
+        INC MNO
+        JR .is_lua_find_end
+.is_lua_found_end
+        SUB MNO, 4
+        LD P, (MNO)
+        CP P, 0x2E                  ; '.'
+        JR NZ, .is_lua_done
+        INC MNO
+        LD P, (MNO)
+        OR P, 0x20
+        CP P, 0x6C                  ; 'l'
+        JR NZ, .is_lua_done
+        INC MNO
+        LD P, (MNO)
+        OR P, 0x20
+        CP P, 0x75                  ; 'u'
+        JR NZ, .is_lua_done
+        INC MNO
+        LD P, (MNO)
+        OR P, 0x20
+        CP P, 0x61                  ; 'a'
+        JR NZ, .is_lua_done
+        LD Y, 1
+.is_lua_done
         RET
 
 .ClearMessage

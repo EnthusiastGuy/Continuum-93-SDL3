@@ -29,6 +29,7 @@ int file_kind(const char *name)
     if (str_ieq_suffix(name, ".c")) return FK_C;
     if (str_ieq_suffix(name, ".h")) return FK_H;
     if (str_ieq_suffix(name, ".bas")) return FK_BAS;
+    if (str_ieq_suffix(name, ".lua")) return FK_LUA;
     static const char *text_ext[] = { ".txt", ".md", ".log", ".cfg", ".json", ".prefs", ".ini", ".csv", ".xml", ".html",
         ".htm", ".css", ".js", ".py", ".sh", ".bat", ".cmd", ".yml", ".yaml", ".toml", ".inc", ".s", ".nfo", ".diz" };
     for (int i = 0; i < 24; i++)
@@ -197,12 +198,12 @@ void drawer_open_entry(Win *w, int i, int view_source)
         load_dir(w);
         return;
     }
-    if (!view_source && (kind == FK_ASM || kind == FK_C || kind == FK_BAS))
+    if (!view_source && (kind == FK_ASM || kind == FK_C || kind == FK_BAS || kind == FK_LUA))
     {
         request_run(full);
         return;
     }
-    if (kind == FK_TEXT || kind == FK_H || kind == FK_C || kind == FK_ASM || kind == FK_BAS || kind == FK_OTHER)
+    if (kind == FK_TEXT || kind == FK_H || kind == FK_C || kind == FK_ASM || kind == FK_BAS || kind == FK_LUA || kind == FK_OTHER)
     {
         open_text(full, mouse_x, mouse_y);
         return;

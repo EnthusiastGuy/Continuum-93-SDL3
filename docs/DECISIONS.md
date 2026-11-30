@@ -516,3 +516,16 @@ FNV-1a per case (self-consistency only; another libm may need `xsound --bless`).
   0x052000-0x057FFF, its clipboard at 0x06F800 (after the canvas), the C stack in the free 0x04F000-0x04FFFF (top
   0x050000, 4 KB; Halcyon needs under 2 KB) and the image may reach 0x04EFFF (`OS_IMAGE_END`; Scribe refuses and
   boot toasts past it). shortcut: ~3.5 KB of image left; next growth needs code moved out or a smaller font/listing area.
+
+## D-46 Lua as a built-in language (INT 0 0xC3) — DECIDED 2026-11-30 (user: "implement a LUA compiler ... its own interrupt")
+- Not in the reference. A host-side compiler (`src/lua.cpp`) translates Lua to C and reuses the machine's C
+  compiler and assembler, so Lua gets the same code generator, loader and run path as .c; a new interrupt 0xC3
+  mirrors 0xC2's registers. The C path itself is unchanged (shared `buildCText`).
+- Integer-only numbers (31-bit, tagged): the machine's C has no floats. `/` floors like `//`; sin/cos take degrees
+  and return x 1024. No goto, coroutines or pcall: errors cannot unwind the C call stack (no longjmp), so a flag is
+  checked after every call and at loop ends and the program ends with a message box.
+- The guest runtime is a file in Data/os/lua (not embedded like cc_runtime.inc): it is too big for one MSVC string
+  literal and stays readable and editable from inside the machine.
+- Garbage collection is mark-and-sweep, only at safe points (function entry, loop ends), with every Lua value in
+  a scanned value stack; strings are interned.
+- shortcut: `pairs`/`ipairs` in a `for` are compiled inline; a program that redefines them is not seen there.

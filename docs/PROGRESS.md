@@ -17,6 +17,64 @@ the session scratchpad `songs\wav\`), then says what to retune and whether to co
 `programs/afterglow/afterglow.c` from Halcyon, listens, and says what to change. Scribe (Halcyon's new editor, D-44):
 the user tries it in the real exe (dock icon or any .txt). Desktop stacks (D-45, uncommitted): the user tries them in
 the real exe (open "Games & Music", right-click a shortcut or a stack, Drawers > Add to desktop) and says what to change.
+Lua (D-46, uncommitted): the release exe is current (built after the last `src/lua.cpp` change). The user plays
+`programs/lantern/lantern.lua` from Halcyon and Q OS (keyboard and a real pad; is the humour funny?), runs
+`tests/lua-selftest.lua`, and says what to change and whether to commit.
+
+### 2026-11-30 — LANTERN: save and load
+- Save file `programs/lantern/lantern.sav` (one line of integers: version, land, falls, frames, banked embers,
+  feather, checkpoint x y, embers taken). Autosaves when a land starts and when a lamp post is lit; pause menu has
+  Save game and Save and quit. The title shows the save (land, falls, time, a remark) with Continue / New game
+  (New game asks twice). Continue runs a fake loading screen (jokes, stalls at 99%, skippable) and restores the
+  land, checkpoint and taken embers. Floppy icon with a blinking drive light while saving; quips everywhere.
+- Verified in the harness: pause save, save and quit, title with the save, loading screen, restored land with
+  3/24 embers. Not checked: restoring at a lit lamp post, the New game double-press.
+
+### 2026-11-30 — LANTERN: more ridiculousness
+- Death remarks by cause (pit, spikes, lava, swamp water, each enemy, cannonball, the Shadow) plus fall-count
+  "achievements" (3/10/25/50/100). Enemies chat when you are near (`TALK`, `update_chat`): solo lines, and
+  two-of-a-kind scenes with alternating speakers (slimes Gary/Doug/Steve, bats, beetles, frogs, cannons); stomp a
+  speaker and the survivor reacts (`GRIEF`). Trees and enemies take turns so bubbles never stack. Quips for lamp
+  posts, hearts, springs/mushrooms, cannons, fire spirits; world subtitles; title taglines; beacon-lit jokes;
+  an end rank.
+- Speech bubbles now draw on page 1 after the tiles (were on page 0, hidden behind solid blocks); the player and
+  enemies still draw over them. Checked in the harness: the Cloud Citadel tree's bubble over the stone column.
+- Verified in the harness: slime solo chatter, frog duo scenes, pit death remark, title tagline, no Lua errors in
+  worlds 1/2/4 (lua-error check via a scratch runtime). Not checked by a human: whether it is funny.
+
+### 2026-11-30 — LANTERN: controllers, Gloom Fen, talking trees
+- Lua runtime: `btn`/`btnp`/`pads` (INT 2 0x14 decoded as PRISMFALL does; the left stick drives the d-pad).
+- LANTERN: every screen works from keyboard or any pad (A/B jump, Start pause, Back leaves the title, the title
+  shows pad hints when one is connected). New world 4 Gloom Fen (frogs that hop only where there is ground,
+  bounce mushrooms, swamp water, a biscuit bridge; own palette and song); the Ember Core is world 5.
+- Humour: talking trees (face, blinking eyes that follow you, mouth while the typewriter text runs) and signs
+  in every world, ~40 lines; bubbles are painted on page 0 so the action always draws over them. Stomp
+  one-liners per enemy, death quips (plus a nearby tree's opinion), Shadow banter on arrival/hits/defeat, pause
+  tips, ember milestones.
+- Verified in the harness (new `pad <bits> <lx> <ly>` command): pad-only start, run, jump, stick, pause; worlds
+  4 and 5 flown through; trees/signs/bubbles, frogs, mushrooms; boss banter and defeat. Not checked: a real
+  controller, a human run through the fen.
+
+### 2026-11-30 — Lua compiler, INT 0 0xC3, and LANTERN (D-46, docs/LUA.md)
+- `src/lua.cpp` (lexer, parser with scopes/upvalues, C generator) + `Data/os/lua/luart.c` (guest runtime: tagged
+  values, interned strings, tables, closures, mark-and-sweep at safe points, base/math/string/table libraries,
+  video/input/sound/file calls, error box). `ints.cpp`: `compileLuaInto` + `buildLua` on 0xC3; the C path now
+  shares `buildCText` with it (behaviour unchanged).
+- Runs everywhere .c runs: boot selector (`run_program`), Q OS (`.IsLuaSourceFile` in os-execution.asm),
+  Halcyon (FK_LUA: Drawers double-click, stacks, a K_LUA colour; Scribe highlights Lua through hl_c's lua
+  mode). Halcyon's image now ends 0x04E8A6 (~1.9 KB left before 0x04F000).
+- LANTERN (`programs/lantern/lantern.lua`, ~1.3k lines): title, 4 lands (meadow, crystal cave, cloud citadel,
+  volcano) with slimes, bats, beetles, cannons, fire spirits, springs, crumbling and moving platforms, lamp-post
+  checkpoints, a double-jump feather, hearts, music per land, the Shadow boss with a gate, the dawn ending.
+  Added to Halcyon's default "Games & Music" stack.
+- Verified in the harness (now builds .lua): self-test 91/91; runtime error box (line + key name) returns to
+  the OS; compile error logged; LANTERN frame time 1.7 ms average, 11 ms worst, 478 KB heap; every land flown
+  through with an invulnerable copy (screenshots); boss defeat -> gate -> last beacon -> ending; Q OS (assembled
+  in the harness) opens programs/lantern/lantern.lua with Enter, runs it and gets control back; Halcyon shows the
+  Lua icon and Scribe colours Lua. Not checked: a human playing every jump (geometry was reasoned from the jump
+  numbers), the real exe, Halcyon -> boot selector -> .lua (same path as .c), the sound by ear.
+- Found, not fixed: Halcyon loads `../fonts/ModernDOS-12x18.png`, but guest paths may not leave the file system
+  root, so that font never loads (F_L). The Lua runtime uses `fonts/ModernDOS-9x15.png` instead.
 
 ### 2026-11-30 — Desktop stacks: shortcuts in drawers (`hal_links.c`; D-45)
 - Drawers' right-click gains "Add to desktop" (any file or folder): the shortcut goes into a stack (drawers on the

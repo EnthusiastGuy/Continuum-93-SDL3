@@ -229,6 +229,7 @@ static void desk_defaults(void)
     link_new(a, "programs/phosphor/phosphor.c", "Phosphor", 4, FK_C);
     link_new(a, "programs/prismfall/prismfall.c", "Prismfall", 1, FK_C);
     link_new(a, "programs/neon-ricochet/neon-ricochet.c", "Ricochet", 6, FK_C);
+    link_new(a, "programs/lantern/lantern.lua", "Lantern", 14, FK_LUA);
     link_new(b, "programs/bubble-universe-demo/bubble-universe.asm", "Bubbles", 15, FK_ASM);
     link_new(b, "programs/cube3d/cube3d.asm", "Cube 3D", 13, FK_ASM);
     link_new(b, "programs/3D test/3D demo.asm", "3D demo", 2, FK_ASM);
@@ -285,7 +286,7 @@ static int link_icon_for(const char *path, int kind)
     switch (kind)
     {
         case FK_ASM: return 5;
-        case FK_C: return 2;
+        case FK_C: case FK_LUA: return 2;
         case FK_BAS: return 4;
         case FK_TEXT: case FK_H: return 10;
         case FK_IMG: return 9;
@@ -372,7 +373,7 @@ static void link_launch(int i)
     stack_close();
     if (l->kind == FK_DIR) { open_drawer(l->path, x + 24, y + 14); return; }
     if (!c93_file_exists(l->path)) { toast("The shortcut's file is gone", K_RED); return; }
-    if (l->kind == FK_ASM || l->kind == FK_C || l->kind == FK_BAS) { st_open = -1; request_run(l->path); return; }
+    if (l->kind == FK_ASM || l->kind == FK_C || l->kind == FK_BAS || l->kind == FK_LUA) { st_open = -1; request_run(l->path); return; }
     if (l->kind == FK_IMG || l->kind == FK_FONT) { toast("Images and fonts are used by programs", K_AMBER); return; }
     open_text(l->path, x + 24, y + 14);
 }
