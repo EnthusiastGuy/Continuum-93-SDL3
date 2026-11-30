@@ -5,6 +5,10 @@
 void fold_all(int fold);
 void tile_windows(void);
 void menu_action_app(int tag, int item);
+void stacks_draw_desk(void);                       /* hal_links.c */
+int stack_at(int mx, int my);
+void stack_press(int s, int right);
+void desk_menu(void);
 
 /* ---------------------------------------------------------------- menus */
 
@@ -26,12 +30,15 @@ const char **menu_list(int m)
     return m == 0 ? menu_items0 : m == 1 ? menu_items1 : menu_items2;
 }
 
+static int menu_width(const char **items, int count);
+
 void popup_menu(int x, int y, const char **items, int count, int tag)
 {
+    int w = menu_width(items, count) + 4;
     popup_items = items;
     popup_count = count;
     popup_tag = tag;
-    popup_x = x + 140 > SCREEN_W ? SCREEN_W - 140 : x;
+    popup_x = x + w > SCREEN_W ? SCREEN_W - w : x;
     popup_y = y + count * 11 + 6 > DOCK_Y ? DOCK_Y - count * 11 - 6 : y;
     popup_open = 1;
     menu_open = -1;
@@ -343,12 +350,16 @@ void draw_desktop(void)
         int tw = txt_w(F_S, desk_names[i]);
         txt_shadow(P_DESK, F_S, x + 16 - tw / 2, y + 29, i == desk_sel ? K_WHITE : N(14), desk_names[i]);
     }
+    stacks_draw_desk();
     txt_shadow(P_DESK, F_S, SCREEN_W - txt_w(F_S, "Halcyon 1.0 - Continuum 93") - 8, DOCK_Y - 10, N(8), "Halcyon 1.0 - Continuum 93");
 }
 
 void desktop_input(void)
 {
-    if (!clicked) return;
+    if (!clicked && !rclicked) return;
+    int s = stack_at(mouse_x, mouse_y);
+    if (s >= 0) { stack_press(s, rclicked); return; }
+    if (rclicked) { desk_menu(); return; }
     int hit = -1;
     for (int i = 0; i < DESK_ICONS; i++)
     {

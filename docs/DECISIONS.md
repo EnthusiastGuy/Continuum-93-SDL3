@@ -506,3 +506,13 @@ FNV-1a per case (self-consistency only; another libm may need `xsound --bless`).
   on any char above 255 (a reference quirk, ints_input.cpp), which an always-listening OS editor would hit.
 - The shared 5x7 font moved to `Data/filesystem/lib/pixfont.h` (PHOSPHOR, AFTERGLOW, Scribe) and gained real
   lower case (`gx_lower5`); Scribe also swaps in real `{ } ~` where PHOSPHOR keeps icons.
+
+## D-45 Desktop stacks and a roomier OS memory map — DECIDED 2026-11-30 (user: "shortcut on desktop ... expanding drawers")
+- Shortcuts live only in stacks (drawers on the desktop), never loose, to save space as asked. Table (`Desk`, 3300
+  bytes) at 0x07F000, the unused gap between the boot selector's stack top and the mailbox: the OS image had no room
+  for it. Programs may write there, so Halcyon reloads `halcyon.desk` at every start; the file is the truth.
+- The C compiler emits ~80 bytes per line, so the stacks code (~30 KB) did not fit under 0x047000. Fonts use 5.5 KB of
+  their 32 KB, so: fonts in 1/3/4 KB slots at 0x050000 (toast if one outgrows its slot), Scribe's stash/undo/lines at
+  0x052000-0x057FFF, its clipboard at 0x06F800 (after the canvas), the C stack in the free 0x04F000-0x04FFFF (top
+  0x050000, 4 KB; Halcyon needs under 2 KB) and the image may reach 0x04EFFF (`OS_IMAGE_END`; Scribe refuses and
+  boot toasts past it). shortcut: ~3.5 KB of image left; next growth needs code moved out or a smaller font/listing area.

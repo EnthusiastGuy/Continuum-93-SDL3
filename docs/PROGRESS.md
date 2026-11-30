@@ -15,7 +15,26 @@ in PRISMFALL and the boot beep, PHOSPHOR (open `programs/phosphor/phosphor.c`) a
 the session scratchpad `songs\wav\`), then says what to retune and whether to commit. Retest: `tests\xsound.cmd`
 (expect 118 ok, 0 differ). Open PHOSPHOR items below. AFTERGLOW (jukebox, below; uncommitted): the user opens
 `programs/afterglow/afterglow.c` from Halcyon, listens, and says what to change. Scribe (Halcyon's new editor, D-44):
-the user tries it in the real exe (dock icon or any .txt).
+the user tries it in the real exe (dock icon or any .txt). Desktop stacks (D-45, uncommitted): the user tries them in
+the real exe (open "Games & Music", right-click a shortcut or a stack, Drawers > Add to desktop) and says what to change.
+
+### 2026-11-30 — Desktop stacks: shortcuts in drawers (`hal_links.c`; D-45)
+- Drawers' right-click gains "Add to desktop" (any file or folder): the shortcut goes into a stack (drawers on the
+  desktop; a menu picks the stack when there are several, "+ New stack" makes one). Icon guessed from the path/kind.
+- A stack is a coloured drawer with its first three icons peeking out and a count badge. Click: it springs open into a
+  grid on the top layer (items fly out one after another on springs, header glint, notch to the drawer, footer shows
+  the hovered target, a pill shows long names). Click an item to run/open it; drag a stack to move it.
+- Right-click a shortcut: Open, Edit in Scribe, Rename (in place), Change icon (16 pixel-art icons), Move to...,
+  Remove. Right-click a stack: Open, Rename, Colour (8 drawers to pick from), New stack, Delete (confirms when not
+  empty). Right-click the desktop: New stack, Arrange stacks. Esc closes pickers and the panel.
+- Saved to `halcyon.desk` at every change and reloaded at every start (warm too). First boot: "Games & Music" and
+  "Demos" with 8 shortcuts. Limits: 8 stacks, 32 shortcuts, 24 per stack, paths up to 71 chars.
+- Memory map changed (D-45): fonts packed, Scribe's buffers moved to 0x052000-0x057FFF and 0x06F800, stack top
+  0x050000, image may reach 0x04EFFF; boot toast if it passes. Image now ends 0x04E262 (__heap_start): ~3.5 KB left.
+- Verified headless (harness, copy of Data): open/hover, icon picker, rename by typing, colour picker, drag, new stack
+  + naming, reboot keeps everything, Drawers > Add to desktop (3 stacks -> picker), Move to, delete empty and
+  non-empty (confirm), launching a .asm shortcut hands over to the boot selector; Scribe copy/paste/tabs on the new
+  map. Not checked: the real exe, a warm return after a program, Sketch/Pulse after the move.
 
 ### 2026-11-30 — Generated song library (140 songs for AFTERGLOW and PHOSPHOR)
 - `phosphor/songs/` now holds 140 generated songs next to the 9 shipped ones (and sfx_bank). Composer: this session's scratchpad

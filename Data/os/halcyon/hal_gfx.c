@@ -85,6 +85,18 @@ void build_ui_palette(void)
     ui_set(S_OP, 150, 170, 210);     ui_set(S_CONST, 255, 140, 110);  ui_set(S_LABEL, 255, 210, 100);
     ui_set(S_HEAD, mix(a[0], 255, 90), mix(a[1], 255, 90), mix(a[2], 255, 90));
     ui_set(S_BRACE, 235, 235, 255);  ui_set(S_BRACKB, 60, 70, 130);
+
+    static const unsigned char stack_rgb[8][3] = {
+        { 50, 215, 230 }, { 255, 105, 175 }, { 255, 190, 60 }, { 130, 225, 80 },
+        { 165, 115, 255 }, { 255, 140, 50 }, { 240, 70, 90 }, { 80, 140, 255 }
+    };
+    for (int i = 0; i < 8; i++)
+    {
+        const unsigned char *c = stack_rgb[i];
+        ui_set(K_STACK + i * 3, mix(c[0], 255, 110), mix(c[1], 255, 110), mix(c[2], 255, 110));
+        ui_set(K_STACK + i * 3 + 1, c[0], c[1], c[2]);
+        ui_set(K_STACK + i * 3 + 2, c[0] * 9 / 16, c[1] * 9 / 16, c[2] * 9 / 16);
+    }
 }
 
 static int tri(int t) { t &= 255; return t < 128 ? t * 2 : (255 - t) * 2; }   /* 0..254 triangle wave */

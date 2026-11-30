@@ -2,11 +2,11 @@
  * Continuum 93 boot protocol - shared by the boot selector (boot.c) and the Halcyon OS.
  *
  * Memory map of the 512 KB system area (user programs load at 0x080000 and above):
- *   0x000000 - 0x046FFF   operating system image (Halcyon code + data, or Q OS)
- *   0x047000 - 0x04D7FF   Halcyon workspace: Scribe's background tabs, undo, clipboard and line table
- *   0x04D800 - 0x04EFFF   Halcyon C stack (top 0x04F000, grows down; 6 KB, Halcyon needs under 2 KB)
- *   0x050000 - 0x06FFFF   Halcyon workspace (fonts, directory listings, document buffers)
+ *   0x000000 - 0x04EFFF   operating system image (Halcyon code + data, or Q OS)
+ *   0x04F000 - 0x04FFFF   Halcyon C stack (top 0x050000, grows down; 4 KB, Halcyon needs under 2 KB)
+ *   0x050000 - 0x06FFFF   Halcyon workspace (fonts, Scribe's buffers, directory listings, canvas; hal_core.h)
  *   0x070000 - 0x07EFFF   boot selector image and stack (top 0x07F000)
+ *   0x07F000 - 0x07FCFF   Halcyon desktop stacks (reloaded from halcyon.desk at every start)
  *   0x07FD00 - 0x07FEFF   boot mailbox (below)
  *
  * Halcyon never calls user programs itself: it leaves a request in the mailbox and returns to the boot

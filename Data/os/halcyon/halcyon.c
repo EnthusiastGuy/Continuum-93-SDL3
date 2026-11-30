@@ -9,6 +9,7 @@
  *     menu bar, dock, menus, pointer and effects
  *   - side-rail windows that snap magnetically and fold across themselves like an accordion
  *   - Drawers (files), Scribe (text editor), Pulse (system monitor), Calc, Sketch, Prefs and About
+ *   - desktop stacks: drawers of shortcuts that spring open, with icons, colours and renaming (hal_links.c)
  *   - runs .asm, .c and .bas programs, and resumes exactly where it was afterwards
  *
  * Build variants: define HAL_SCRIPT to run headless with scripted input for HAL_FRAMES frames (used by
@@ -16,7 +17,7 @@
  */
 
 #pragma c93 origin 0x000000
-#pragma c93 stack 0x04F000
+#pragma c93 stack 0x050000
 
 #include <continuum.h>
 #include <string.h>
@@ -51,6 +52,7 @@ int key_down(int k) { return c93_key_down(keys, k); }
 #include "hal_wm.c"
 #include "hal_apps.c"
 #include "hal_desk.c"
+#include "hal_links.c"
 
 /* ---------------------------------------------------------------- preferences */
 
@@ -140,9 +142,10 @@ void setup_video(void)
 
 void load_fonts(void)
 {
-    c93_load_font("fonts/ModernDOS 8x8.png", WS_FONT_S);
-    c93_load_font("fonts/ModernDOS-9x13.png", WS_FONT_M);
-    c93_load_font("../fonts/ModernDOS-12x18.png", WS_FONT_L);
+    unsigned int s = c93_load_font("fonts/ModernDOS 8x8.png", WS_FONT_S);
+    unsigned int m = c93_load_font("fonts/ModernDOS-9x13.png", WS_FONT_M);
+    unsigned int l = c93_load_font("../fonts/ModernDOS-12x18.png", WS_FONT_L);
+    if (s > 0x400 || m > 0xC00 || l > 0x1000) toast("Halcyon: a font outgrew its slot (hal_core.h)", K_RED);
     font_ptr[F_S] = WS_FONT_S;
     font_ptr[F_M] = WS_FONT_M;
     font_ptr[F_L] = WS_FONT_L;
@@ -283,6 +286,7 @@ void handle_input(void)
     if (exit_requested)
         return;
 
+    int stacks_took_keys = menu_open < 0 && !popup_open && stacks_key();     /* renaming, or Esc for a stack */
     if (key_pressed(C93_KEY_ESCAPE))
     {
         menu_open = -1;
@@ -290,16 +294,19 @@ void handle_input(void)
     }
 
     if (!menus_input())
-        if (!dock_input())
-            if (!wm_input())
-                desktop_input();
+        if (!stacks_input())
+            if (!dock_input())
+                if (!wm_input())
+                    desktop_input();
 
     if (clicked)
         ripple(mouse_x, mouse_y);
 
     /* keyboard: Tab cycles windows, everything else goes to the active window */
     Win *act = active_window();
-    if (key_pressed(C93_KEY_TAB) && zcount > 1 && !(act && act->app == APP_READER))   /* Scribe keeps Tab */
+    if (stacks_took_keys)
+        ;
+    else if (key_pressed(C93_KEY_TAB) && zcount > 1 && !(act && act->app == APP_READER))   /* Scribe keeps Tab */
         focus_window(&wins[zorder[0]]);
     else if (menu_open < 0 && !popup_open)
     {
@@ -316,6 +323,7 @@ void draw_top(void)
     c93_clear(P_TOP, 0);
     draw_menubar();
     draw_dock();
+    draw_stacks_top();
     draw_fx();
     draw_menus();
     if (exit_requested)
@@ -430,6 +438,7 @@ int main(void)
         memset(wins, 0, sizeof(wins));
         zcount = 0;
         load_prefs();
+        desk_load();
         apply_theme();
         for (int i = 0; i < DOCK_ITEMS; i++) dock_size[i] = 21 * 16;
         dock_layout();
@@ -452,6 +461,7 @@ int main(void)
     }
     else
     {
+        desk_load();                        /* a program may have written over the stacks; the file is the truth */
         apply_theme();
         backdrop_row = 0;
         reload_drawers();
@@ -470,6 +480,7 @@ int main(void)
             toast(msg, K_RED);
         }
     }
+    if ((unsigned int)__heap_start > OS_IMAGE_END) toast("Halcyon: the OS image has grown into the stack", K_RED);
     os_alive = OS_ALIVE;
     if (mb->magic == BOOT_MAGIC) mb->command = BOOT_CMD_NONE;
 

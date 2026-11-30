@@ -5,6 +5,8 @@
 #define ROW_H 11
 
 void popup_menu(int x, int y, const char **items, int count, int tag);
+void link_add(const char *path);                  /* hal_links.c */
+void links_menu(int tag, int item);
 
 /* ================================================================ shared helpers */
 
@@ -214,6 +216,12 @@ void drawer_context(Win *w, int item)
     if (w->sel < 0) return;
     if (item == 0) drawer_open_entry(w, w->sel, 0);
     else if (item == 1) drawer_open_entry(w, w->sel, 1);
+    else if (item == 2)
+    {
+        char full[200];
+        path_join(full, w->path, entry_name(w, w->sel));
+        link_add(full);
+    }
     else
     {
         char msg[64], num[16];
@@ -294,8 +302,8 @@ int drawers_click(Win *w, int lx, int ly, int dbl, int right)
             win_dirty = 1;
             if (right)
             {
-                static const char *items[3] = { "Open / Run", "Edit in Scribe", "Info" };
-                popup_menu(mouse_x, mouse_y, items, 3, 100 + win_index(w));
+                static const char *items[4] = { "Open / Run", "Edit in Scribe", "Add to desktop", "Info" };
+                popup_menu(mouse_x, mouse_y, items, 4, 100 + win_index(w));
             }
             else if (dbl)
             {
@@ -904,6 +912,7 @@ void app_close(Win *w)
 void menu_action_app(int tag, int item)
 {
     if (tag == 200) { reader_menu(item); return; }
+    if (tag >= 300) { links_menu(tag, item); return; }
     int idx = tag - 100;
     if (idx >= 0 && idx < MAX_WIN && wins[idx].used && wins[idx].app == APP_DRAWERS)
         drawer_context(&wins[idx], item);

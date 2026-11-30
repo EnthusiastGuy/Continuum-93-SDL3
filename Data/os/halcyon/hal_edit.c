@@ -1379,7 +1379,7 @@ extern char __heap_start[];
 
 Win *ed_window(int fromx, int fromy)
 {
-    if ((unsigned int)__heap_start > WS_SCRIBE) { toast("Scribe: the OS image has grown into its memory", K_RED); return 0; }
+    if ((unsigned int)__heap_start > OS_IMAGE_END) { toast("Scribe: the OS image has grown into its memory", K_RED); return 0; }
     if (!reader_win || !reader_win->used || reader_win->app != APP_READER)
     {
         reader_win = new_window(APP_READER, "Scribe", 456, 214, fromx, fromy);
