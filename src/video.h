@@ -36,7 +36,6 @@ private:
     void presentGpu(Machine& m, const int* order, int count);
     void presentSoftware(Machine& m, const int* order, int count);
     void presentCrt(Machine& m, const int* order, int count);
-    void composite(Machine& m, const int* order, int count, uint32_t* dst, int pitch);
 
     SDL_Renderer* r_ = nullptr;
     SDL_Texture* layer_[8]{};   // GPU path: one indexed texture per back buffer

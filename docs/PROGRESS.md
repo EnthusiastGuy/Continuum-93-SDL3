@@ -10,6 +10,14 @@ are untested (QEMU has no vc4), so check those first (flicker fix, first-boot re
 the ALSA card choice, laptop touchpads; on the Pi, vc4 bring-up). Still open from phase 9: asm/BASIC suites on
 Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. Branch `feature/bootimage`
 (PC images and D-39 committed as 642c678; the Pi image is not committed yet).
+**R36S clone (D-47/D-48, branch `feature/r36s`, uncommitted):** probe core, c93-setup, the libretro core
+(`src/libretro.cpp`, CMake `C93_LIBRETRO`), the boot selector's direct start and Halcyon's pad pointer are done and
+checked on macOS, and the MIPS build runs Lantern and Halcyon under qemu-mipsel (below). Next: the user tries
+`build/r36s/probe-card/` (its README; step 6 is the autorun test for D-48) and sends `c93probe.log`; run
+`sh r36s/setup/test.sh r36s/setup/install.ps1` where pwsh exists. The log decides
+the host folder, pixel format, speed work and the exclusive-boot route; then `build/r36s/card/` on the device.
+Open: sound in the core (step 2b: mix the APU's voices into retro_run), Afterglow/Phosphor entries after that,
+keyboard/mouse for RetroArch desktop, an on-screen keyboard for Halcyon (later round), the site link for the zip.
 **Audio (branch `feature/audio`, uncommitted; the user merges later):** the user listens: the jsfxr synth (D-43)
 in PRISMFALL and the boot beep, PHOSPHOR (open `programs/phosphor/phosphor.c`) and its 9 songs (WAV renders in
 the session scratchpad `songs\wav\`), then says what to retune and whether to commit. Retest: `tests\xsound.cmd`
@@ -20,6 +28,47 @@ the real exe (open "Games & Music", right-click a shortcut or a stack, Drawers >
 Lua (D-46, uncommitted): the release exe is current (built after the last `src/lua.cpp` change). The user plays
 `programs/lantern/lantern.lua` from Halcyon and Q OS (keyboard and a real pad; is the humour funny?), runs
 `tests/lua-selftest.lua`, and says what to change and whether to commit.
+
+### 2026-11-30 — R36S clone: libretro core, direct start, Halcyon on a pad (D-47 step 2, D-48)
+- `src/libretro.cpp` + CMake option `C93_LIBRETRO` (off by default; shares `C93_CORE_SOURCES` with the conformance
+  runner, no SDL). Content is a `.c93` launcher whose first line is a guest path or `halcyon`; Data is found in a
+  `Continuum93/Data` above the launcher or in the frontend's system folder; the log goes to `Continuum93/logs`.
+  XRGB8888 (RGB565 fallback), RetroPad -> pad 0 through `padFromSdl`, silent audio, SHUTDOWN when the guest ends.
+- Boot selector: `BOOT_DIRECT_MAGIC` in the mailbox (written by the core before the CPU starts) skips the menu, runs
+  the program or Halcyon, then INT 0 0x20. Desktop boot unchanged (nothing writes the magic).
+- `Machine::frameLayers`/`composite` (ints_video.cpp) replace Video's private copy; both hosts use them.
+  `log::open(dir)` takes an optional folder.
+- Halcyon: pad 0 drives the pointer (d-pad accelerating, left stick proportional), A left / B right button (Xbox
+  positions); the host mouse wins only when it moves, so desktop behaviour is unchanged.
+- `r36s/card/`: 6 launchers (Halcyon, Lantern, Prismfall, Ricochet, Bubbles, Cube 3D), the c93-setup lines,
+  CONTINUUM93-README.txt; `r36s/build.sh` cross-builds the core into it; package.sh zips it (not linked on the site).
+- Probe: survey for D-48 (loaded libraries, processes, mounts, the generated start script, writable folders,
+  uptime); README step 6 tests setting.xml autorun.
+- Verified on macOS with a throwaway libretro harness: LANTERN title, Start on the pad begins play (screenshots);
+  Halcyon direct start in RGB565, d-pad moves the pointer, pad right-click opens the desk menu, no image-size toast;
+  a missing program shows its message and the core asks the frontend to shut down; unload joins the CPU thread.
+  Desktop: release build, `conformance --input/--ldfill/--crt` ok, the app boots the selector then Halcyon
+  (log). Bench here: compiled C 590 M instr/s, the probe's dispatch 550 Mops/s (so the probe predicts the device).
+  Not run: the oracle suites (need the Windows .NET oracle), any of it on the device.
+- MIPS build: `libemu_continuum.so` 4.3 MB, needs GLIBC_2.17 at most, exports only the 25 `retro_*` (a CMake-written
+  version script, so our static libstdc++ never binds to the host's). `audio.cpp`'s last-PLAY time is a plain
+  `time_point` under the lock it already had (a 64-bit atomic needs libatomic on MIPS32). Checked under qemu-mipsel
+  with the harness built for MIPS: Lantern compiles from Lua and shows its title (XRGB8888); Halcyon reaches the
+  desktop (RGB565) and the d-pad moves the pointer. Desktop release still builds.
+
+### 2026-11-30 — R36S clone: probe core (D-47 step 1)
+- `r36s/probe/probe.c`: a libretro core that logs to `/mnt/sdcard/c93probe.log` (else next to the content) the
+  folders and pixel formats the vendor frontend gives, /proc/cpuinfo and meminfo, a dispatch/memory/RGB565
+  benchmark, frame pacing every 300 frames and every button change; draws 480x270 bars, a 1-pixel border, a
+  moving bar and 16 button boxes; beeps while a button is held. `r36s/build.sh` lays out a trial card: probe A
+  (by extension), probe B (also forced in filelist.xml), probe C in a CONTINUUM folder (a 15th system?).
+- Verified on macOS (native dylib, a throwaway harness): XRGB8888 and RGB565 paths, the frame (screenshot), the
+  input log, 735 audio frames per run; only `retro_*` exported. Not checked: the MIPS cross-build, the device.
+- `r36s/setup/install.sh` / `install.ps1` (+ `.cmd` launchers, uninstall): the card tree only adds files; these
+  append our lines to the vendor's config.xml, filelist.xml and filelist.csv where missing, and remove exactly
+  those lines on uninstall. `r36s/setup/test.sh`: install, reinstall (no change), uninstall (byte-exact vendor
+  files), and a modded card (user rows kept, no duplicates, BOM kept): ok with install.sh (macOS awk).
+  Not run: install.ps1 (no pwsh here), Debian's mawk (the container build runs the test).
 
 ### 2026-11-30 — LANTERN: save and load
 - Save file `programs/lantern/lantern.sav` (one line of integers: version, land, falls, frames, banked embers,

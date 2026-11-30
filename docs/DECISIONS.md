@@ -529,3 +529,47 @@ FNV-1a per case (self-consistency only; another libm may need `xsound --bless`).
 - Garbage collection is mark-and-sweep, only at safe points (function entry, loop ends), with every Lua value in
   a scanned value stack; strings are interned.
 - shortcut: `pairs`/`ipairs` in a `for` are compiled inline; a program that redefines them is not seen there.
+
+## D-47 R36S clone: Continuum 93 as a libretro core, copy-to-card package — DECIDED 2026-11-30 (user: "something portable that you only need to copy to the SD card and a restart makes it work")
+- The user's "R36S" is a clone: HiChip HC1600A, one MIPS32r2 74Kc core, 256 MB, 640x480, digital buttons only, a
+  closed and integrity-checked vendor frontend (`rkgame`) that only runs libretro cores from `cubegm/cores/`.
+  Device notes: the sibling repo R36S-Handheld-OS, docs/06 (integration guide). ARM R36S firmwares do not apply.
+- Deliverable: `dist/continuum93-r36s.zip`, an SD card tree copied over the card's root, then a restart:
+  `libemu_continuum.so`, the Data it needs, one launcher per program (each game, and Halcyon as a "game" that opens
+  the others), a README (steps, undo, buttons). Built by `build r36s`, and part of `build all` and the package.
+- The card tree only adds files; it never overwrites one (the card may already be modded). The vendor files we
+  must change (`cores/config.xml`, `cores/filelist.xml`, the host folder's `filelist.csv`) are amended in place
+  from a PC by `c93-setup/install.sh|.cmd` (user: "a differential update is best"): only missing lines are
+  appended, config.xml takes our `<core>` block whole, bytes (BOM, CRLF) are kept; uninstall removes exactly our
+  lines. The console runs nothing of ours before the core is registered, so the PC is the only place for it.
+  Host folder: ATARI (9-row vendor list) unless the probe shows a separate CONTINUUM system works.
+- Isolation: device files live in `r36s/` (toolchain, build script, setup scripts, vendor files as test data,
+  probe); the shared
+  code gains `src/libretro.cpp` behind a CMake option that is off by default. Other builds do not change.
+- Toolchain: crosstool-NG 1.29, GCC 15 (C++20, musttail), glibc 2.19 (the device has 2.20), Linux 4.4 headers,
+  static libgcc/libstdc++; the build fails if the core needs a glibc symbol newer than 2.20.
+  The core exports only `retro_*` (version script): a host with its own libstdc++ cannot capture our calls.
+- Order: (1) a probe core answers which way into the menu works, the pixel format, the folders the frontend
+  reports and the chip's speed; (2) the libretro build, tested on the desktop; (3) on the device.
+- Halcyon gets pad control on every platform, inside Halcyon (the emulator is unchanged): pointer, click,
+  right-click. Text entry (an on-screen keyboard) is a later round.
+- Content is a `.c93` launcher (first line: a guest path, or `halcyon`); the core writes it into the boot mailbox
+  with `BOOT_DIRECT_MAGIC` before the CPU starts and the boot selector runs it with no menu, then shuts down, so the
+  frontend's list comes back. No new interrupt; the desktop never writes the magic.
+- Data lives in `<card>/Continuum93/Data` (found by walking up from the launcher, else the system folder), so the
+  core needs no knowledge of where the frontend keeps cores. The log goes next to it.
+- Pad buttons stay positional (Xbox): on the handheld's Nintendo-style face, B (bottom) is Halcyon's click.
+
+## D-48 R36S clone: a Continuum-only boot as a second package option — OPEN 2026-11-30 (user: "boot directly into continuum. No other menus, no nothing, minimal, instant boot")
+- Off limits: the kernel, `rkgame`, `driver.so`, the boot chain (encrypted or in `AcXtrnal`) and the SPI flash
+  (`HCFOTA.bin`). A Continuum-only boot may only change files on the card, so a PC can always undo it.
+- Hook 1, documented by the vendor's settings: `cubegm/setting.xml` `<autorun file="" driver="" />` pointed at a
+  Halcyon launcher and our core: power-on -> vendor splash -> Continuum, no menu. The probe's README step 6 tests
+  it and `/proc/uptime` in its log gives the boot time.
+- Hook 2, deeper: something on the card that runs at boot and is not integrity-checked (a startup script, or a
+  library `rkgame`/`hcprojector` loads), so a native Continuum starts instead of the menu. Needs the facts the
+  probe's survey collects (loaded libraries, processes, the generated `icube_start.sh`, mounts, writable folders)
+  and a way to drive sound and the screen outside `rkgame` (sound goes through the HiChip AV core).
+- Plan: hook 1 first; it ships in the same package as an extra setup choice (`install-exclusive`), which also
+  sets the autorun and is undone by uninstall. Hook 2 only if hook 1 is too slow or shows the menu, decided after
+  the probe's survey.

@@ -245,6 +245,42 @@ void script_input(void)
 }
 #endif
 
+/* Pad 0 is a mouse too (D-47; the R36S handheld has no other): the d-pad moves the pointer, faster the longer it
+   is held, the left stick in proportion; A is the left button, B the right. The host mouse wins when it moves. */
+unsigned char pad_raw[41];
+int pad_speed, host_x = -1, host_y = -1;
+
+void read_pads(unsigned char *state)
+{
+    asm("LD BCD, (QRS + 1)\nLD A, 0x14\nINT 0x02, A");
+}
+
+void pad_pointer(void)
+{
+    read_pads(pad_raw);
+    if (!(pad_raw[0] & 1))
+        return;
+    unsigned char *o = pad_raw + 1;                          /* o[0]: d-pad U D L R, A B X Y; o[6], o[7]: stick */
+    int dx = ((o[0] >> 3) & 1) - ((o[0] >> 2) & 1), dy = ((o[0] >> 1) & 1) - (o[0] & 1);
+    if (dx || dy)
+    {
+        if (pad_speed < 24) pad_speed++;
+        dx *= 1 + pad_speed / 4;
+        dy *= 1 + pad_speed / 4;
+    }
+    else
+        pad_speed = 0;
+    dx += (o[6] - 127) / 20;                                 /* 0..255, y up = larger */
+    dy += (127 - o[7]) / 20;
+    mouse_x += dx;
+    mouse_y += dy;
+    if (mouse_x < 0) mouse_x = 0;
+    if (mouse_x >= SCREEN_W) mouse_x = SCREEN_W - 1;
+    if (mouse_y < 0) mouse_y = 0;
+    if (mouse_y >= SCREEN_H) mouse_y = SCREEN_H - 1;
+    mouse_b |= (o[0] >> 4) & 3;                              /* A -> left, B -> right */
+}
+
 void read_input(void)
 {
     mouse_pb = mouse_b;
@@ -255,11 +291,14 @@ void read_input(void)
     c93_read_keys(keys);
     int x, y;
     mouse_b = c93_read_mouse(&x, &y);
-    if (x >= 0 && x < SCREEN_W && y >= 0 && y < SCREEN_H)
+    if ((x != host_x || y != host_y) && x >= 0 && x < SCREEN_W && y >= 0 && y < SCREEN_H)
     {
         mouse_x = x;
         mouse_y = y;
     }
+    host_x = x;
+    host_y = y;
+    pad_pointer();
 #endif
     clicked = (mouse_b & 1) && !(mouse_pb & 1);
     released = !(mouse_b & 1) && (mouse_pb & 1);

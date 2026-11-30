@@ -4,20 +4,23 @@ rem   build            Release -> build\release\continuum.exe
 rem   build debug      Debug   -> build\debug\continuum.exe (console attached)
 rem   build linux      Docker  -> build\linux-x64, build\linux-arm64 (glibc 2.36+: Raspberry Pi OS bookworm too)
 rem   build web        Docker  -> build\web (serve with COOP/COEP headers, docs\WEB.md)
-rem   build all        release + linux + web
+rem   build all        release + linux + web + r36s
 rem   build boot [x64^|x86^|rpi]  Docker -> bootable images (PCs, Raspberry Pi), dist\continuum93-boot-*.zip (docs\BOOT.md)
+rem   build r36s       Docker  -> build\r36s: the R36S clone (HiChip MIPS) libretro core and SD card tree (D-47)
 setlocal EnableDelayedExpansion
 set "ROOT=%~dp0"
 set "ROOT=%ROOT:~0,-1%"
 if /i "%~1"=="linux" (call :linux & exit /b !errorlevel!)
 if /i "%~1"=="boot" (call :boot %2 & exit /b !errorlevel!)
 if /i "%~1"=="web" (call :web & exit /b !errorlevel!)
+if /i "%~1"=="r36s" (call :r36s & exit /b !errorlevel!)
 set CONFIG=Release
 if /i "%~1"=="debug" set CONFIG=Debug
 call :native || exit /b 1
 if /i "%~1"=="all" (
     call :linux || exit /b 1
     call :web || exit /b 1
+    call :r36s || exit /b 1
 )
 exit /b 0
 
@@ -65,6 +68,13 @@ call :docker || exit /b 1
 rem The named volume keeps Emscripten's compiled system libraries between runs.
 call :docked emscripten/emsdk:6.0.13 build/web "emcmake cmake -S . -B build/web -DCMAKE_BUILD_TYPE=Release" "-v continuum93-emcache:/emsdk/upstream/emscripten/cache"
 exit /b %errorlevel%
+
+:r36s
+call :docker || exit /b 1
+rem The R36S clone's toolchain is built into the image once (about an hour); later runs only compile.
+docker build -q -t continuum93-r36s "%ROOT%\r36s" >nul || exit /b 1
+docker run --rm -v "%ROOT%:/src" -w /src continuum93-r36s sh r36s/build.sh || exit /b 1
+exit /b 0
 
 :boot
 call :docker || exit /b 1

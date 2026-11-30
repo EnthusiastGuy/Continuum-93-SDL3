@@ -1,0 +1,5 @@
+
+<core>
+<emucore name="Continuum 93" file="libemu_continuum.so" />
+<supported_extensions>C93</supported_extensions>
+</core>

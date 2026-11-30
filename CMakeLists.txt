@@ -148,8 +148,35 @@ else()
 endif()
 endif()
 
+# The machine without SDL: CPU, interrupts, compilers, the APU's synth (no output without C93_AUDIO_OUT).
+set(C93_CORE_SOURCES src/crt.cpp src/service/disasm.cpp src/service/cpu_tracked.cpp src/audio.cpp src/audio_xsound.cpp
+  src/asm.cpp src/basic.cpp src/cc_gen.cpp src/cc_parse.cpp src/cc_pp.cpp src/lua.cpp src/cpu.cpp src/ints.cpp
+  src/ints_fs.cpp src/ints_input.cpp src/ints_text.cpp src/ints_video.cpp src/log.cpp)
+
+# --- libretro core (D-47): the R36S clone's menu and RetroArch load it; off unless asked for -------------
+option(C93_LIBRETRO "Build continuum_libretro, the machine as a libretro core (no SDL)" OFF)
+if(C93_LIBRETRO)
+  add_library(continuum_libretro SHARED src/libretro.cpp ${C93_CORE_SOURCES})
+  set_target_properties(continuum_libretro PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+  target_include_directories(continuum_libretro PRIVATE src)
+  target_compile_definitions(continuum_libretro PRIVATE C93_VERSION="${PROJECT_VERSION}")
+  if(MSVC)
+    target_compile_definitions(continuum_libretro PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(continuum_libretro PRIVATE /W4 /utf-8 $<$<CONFIG:Release>:/O2 /Oi /GS- /Gy /Gw>)
+  else()
+    target_compile_options(continuum_libretro PRIVATE -Wall -Wextra -ffp-contract=off $<$<CONFIG:Release>:-O3>)
+    if(NOT APPLE)
+      # Loaded into someone else's process: nothing unresolved, its own C++ runtime, and only retro_* exported
+      # so our calls never bind to the host's older libstdc++.
+      file(WRITE ${CMAKE_BINARY_DIR}/libretro.map "{ global: retro_*; local: *; };\n")
+      target_link_options(continuum_libretro PRIVATE -static-libstdc++ -static-libgcc -Wl,--no-undefined
+                          -Wl,--version-script=${CMAKE_BINARY_DIR}/libretro.map -pthread)
+    endif()
+  endif()
+endif()
+
 # --- Conformance runner (no SDL): replays tests/oracle vectors through the CPU core -------
-add_executable(conformance tests/conformance.cpp src/crt.cpp src/service/disasm.cpp src/service/cpu_tracked.cpp src/audio.cpp src/audio_xsound.cpp src/asm.cpp src/basic.cpp src/cc_gen.cpp src/cc_parse.cpp src/cc_pp.cpp src/lua.cpp src/cpu.cpp src/ints.cpp src/ints_fs.cpp src/ints_input.cpp src/ints_text.cpp src/ints_video.cpp src/log.cpp)
+add_executable(conformance tests/conformance.cpp ${C93_CORE_SOURCES})
 if(EMSCRIPTEN)
   target_link_options(conformance PRIVATE -sNODERAWFS)   # runs under node and reads the vector files from disk
 endif()

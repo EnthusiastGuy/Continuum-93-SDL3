@@ -12,12 +12,17 @@
  * Halcyon never calls user programs itself: it leaves a request in the mailbox and returns to the boot
  * selector, which runs the program with every register saved, then checks whether the program overwrote
  * the OS image. If the image is intact Halcyon resumes exactly where it was; otherwise it is rebuilt.
+ *
+ * Direct start (the libretro core, D-47): before the machine runs, the host writes BOOT_DIRECT_MAGIC and a
+ * path (a program, or "halcyon") into the mailbox. The selector then skips its menu, runs that one thing and
+ * turns the machine off when it ends. The desktop app never writes it, so its boot is unchanged.
  */
 
 #ifndef BOOTPROTO_H
 #define BOOTPROTO_H
 
 #define BOOT_MAGIC          0x43393342u         /* "C93B" */
+#define BOOT_DIRECT_MAGIC   0x43393344u         /* "C93D": host request, see above */
 
 #define BOOT_CMD_NONE       0
 #define BOOT_CMD_RUN        1                   /* run mailbox path, then resume the OS */

@@ -3,11 +3,12 @@
 # Windows scripts keep CRLF (cmd.exe needs it).
 *.cmd text eol=crlf
 *.bat text eol=crlf
-# Test inputs whose exact bytes matter (CRLF, BOM, encodings) are never converted.
+# Test inputs and the R36S card files, whose exact bytes matter (CRLF, BOM, encodings), are never converted.
 tests/cc/** -text
 tests/asm/** -text
 tests/basic/** -text
 tests/programs/** -text
+r36s/** -text
 # Binary data.
 *.png binary
 *.wav binary

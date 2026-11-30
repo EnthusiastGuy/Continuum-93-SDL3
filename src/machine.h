@@ -79,6 +79,11 @@ struct Machine {
     void manualUpdate(uint8_t pageBits) {   // VDL: present the pages named by pageBits now
         for (int i = 0; i < vramPages; ++i) if (pageBits >> i & 1) updateBack(vramPages - 1 - i);
     }
+    // Once per presented frame (ints_video.cpp): snapshots the auto pages, then lists the visible back
+    // buffers top-most first; returns how many.
+    int frameLayers(int order[8]);
+    // Paints those layers as XRGB8888: the bottom one whole, the others where non-zero (index 0 is clear).
+    void composite(const int* order, int count, uint32_t* dst, int pitch) const;
 
     // --- Host requests (set by interrupts on the CPU thread, served by the main thread) -----
     const std::chrono::steady_clock::time_point powerOn = std::chrono::steady_clock::now();

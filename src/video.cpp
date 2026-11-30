@@ -103,16 +103,7 @@ void Video::drawLayers(Machine& m, bool crt) {
     uint8_t pages = m.vramPages.load();
     if (pages != pages_) { pages_ = pages; std::memset(palBottom_, 0, sizeof palBottom_); }
 
-    // Auto-mode pages are snapshotted every frame, exactly when the original did it.
-    uint8_t autoBits = m.layerAuto.load(std::memory_order_relaxed);
-    for (int i = 0; i < pages; ++i)
-        if (autoBits >> i & 1) m.updateBack(pages - 1 - i);
-
-    // Visible back buffers, top-most first. The bottom one shows its colour 0 as background.
-    int order[8], count = 0;
-    uint8_t vis = m.layerVisible.load(std::memory_order_relaxed);
-    for (int b = 0; b < pages; ++b)
-        if (vis >> b & 1) order[count++] = b;
+    int order[8], count = m.frameLayers(order);   // the bottom one shows its colour 0 as background
 
     if (count) crt ? presentCrt(m, order, count) : gpu_ ? presentGpu(m, order, count) : presentSoftware(m, order, count);
 }
@@ -147,7 +138,7 @@ void Video::presentSoftware(Machine& m, const int* order, int count) {
     int pitch;
     if (!SDL_LockTexture(frame_, nullptr, &pixels, &pitch)) return;
     m.backDirty.store(0, std::memory_order_relaxed);
-    composite(m, order, count, static_cast<uint32_t*>(pixels), pitch);
+    m.composite(order, count, static_cast<uint32_t*>(pixels), pitch);
     SDL_UnlockTexture(frame_);
     SDL_RenderTexture(r_, frame_, nullptr, nullptr);
 }
@@ -172,31 +163,13 @@ void Video::presentCrt(Machine& m, const int* order, int count) {
         SDL_SetTextureScaleMode(crtTex_, SDL_SCALEMODE_LINEAR);
         crt_.resize(w, h);
     }
-    composite(m, order, count, rgb_.data(), kW * 4);
+    m.composite(order, count, rgb_.data(), kW * 4);
     void* pixels;
     int pitch;
     if (!SDL_LockTexture(crtTex_, nullptr, &pixels, &pitch)) return;
     crt_.apply(rgb_.data(), static_cast<uint32_t*>(pixels), pitch);
     SDL_UnlockTexture(crtTex_);
     SDL_RenderTexture(r_, crtTex_, nullptr, nullptr);
-}
-
-void Video::composite(Machine& m, const int* order, int count, uint32_t* dst0, int pitch) {
-    // Bottom layer paints every pixel, the layers above only their non-zero pixels. Sequential
-    // passes over each layer beat the per-pixel "first opaque layer" search of the original.
-    for (int k = count - 1; k >= 0; --k) {
-        int b = order[k];
-        const uint8_t* src = m.back[b];
-        const uint8_t* pal = m.backPal[b];
-        uint32_t lut[256];
-        for (int i = 0; i < 256; ++i) lut[i] = uint32_t(pal[i * 3]) << 16 | uint32_t(pal[i * 3 + 1]) << 8 | pal[i * 3 + 2];
-        bool bottom = k == count - 1;
-        for (int y = 0; y < kH; ++y, src += kW) {
-            auto* dst = reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(dst0) + y * pitch);
-            if (bottom) for (int x = 0; x < kW; ++x) dst[x] = lut[src[x]];
-            else        for (int x = 0; x < kW; ++x) if (src[x]) dst[x] = lut[src[x]];
-        }
-    }
 }
 
 void Video::shutdown() {

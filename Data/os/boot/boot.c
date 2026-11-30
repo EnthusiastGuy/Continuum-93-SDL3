@@ -377,8 +377,37 @@ int choose_system(void)
     }
 }
 
+/* The host's direct start (bootproto.h): one program or Halcyon, then the machine turns off. */
+void run_direct(const char *path)
+{
+    crt_off();
+    if (strcmp(path, "halcyon") == 0)
+        boot_halcyon();
+    else
+    {
+        int result = run_program(path);
+        if (result)
+        {
+            message_screen(result < 0 ? "Program not found" : "Program failed to build", path);
+            c93_wait_ms(4000);
+        }
+    }
+    asm("LD A, 0x20\nINT 0x00, A");
+    for (;;)
+        ;
+}
+
 int main(void)
 {
+    char direct[200];
+    BootMailbox *mb = BOOT_MAILBOX;
+    direct[0] = 0;
+    if (mb->magic == BOOT_DIRECT_MAGIC)
+    {
+        strcpy(direct, mb->path);              /* boot_halcyon clears the mailbox */
+        mb->magic = 0;
+    }
+
     c93_load_font("fonts/ModernDOS 8x8.png", font_small);
     c93_load_font("../fonts/ModernDOS-12x18.png", font_big);
 
@@ -396,6 +425,8 @@ int main(void)
         c93_set_host_cursor(1);
         setup_palette();
         memset(keys, 0, 32);
+        if (direct[0])
+            run_direct(direct);
 
         int choice = choose_system();
         crt_off();

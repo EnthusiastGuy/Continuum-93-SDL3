@@ -54,7 +54,7 @@ std::condition_variable gWake;
 std::deque<Cmd> gQueue;             // stream commands
 XSoundParams gSounds[kQueuedSounds];
 int gSoundHead = 0, gSoundCount = 0, gSoundsLost = 0;
-std::atomic<int64_t> gLastPlay{0};  // Clock ticks of the newest PLAY
+Clock::time_point gLastPlay;        // newest PLAY; guarded by gLock (a 64-bit atomic needs libatomic on MIPS32)
 std::atomic<bool> gRunning{false};
 std::thread gThread;
 
@@ -365,7 +365,7 @@ void apuLoop() {
         // Sounds PLAYed together (one guest frame) start together: wait until none came for 0.3 ms, 2 ms at most.
         for (auto t0 = Clock::now(); gSoundCount > 0 && gSoundCount < kQueuedSounds;) {
             auto now = Clock::now();
-            if (now - Clock::time_point(Clock::duration(gLastPlay.load())) >= std::chrono::microseconds(300) ||
+            if (now - gLastPlay >= std::chrono::microseconds(300) ||
                 now - t0 >= std::chrono::milliseconds(2)) break;
             lk.unlock();
             std::this_thread::yield();
@@ -428,7 +428,7 @@ void audioPlay(const XSoundParams& p) {
         std::lock_guard g(gLock);
         if (gSoundCount == kQueuedSounds) gSoundsLost++;
         else gSounds[(gSoundHead + gSoundCount++) % kQueuedSounds] = p;
-        gLastPlay.store(Clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+        gLastPlay = Clock::now();
     }
     gWake.notify_one();
 }

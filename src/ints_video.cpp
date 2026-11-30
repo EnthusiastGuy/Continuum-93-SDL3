@@ -287,6 +287,36 @@ void copyRect(Machine& m, uint8_t r) {
 
 } // namespace
 
+int Machine::frameLayers(int order[8]) {
+    // Auto-mode pages are snapshotted every frame, exactly when the original did it.
+    uint8_t pages = vramPages.load();
+    uint8_t autoBits = layerAuto.load(std::memory_order_relaxed);
+    for (int i = 0; i < pages; ++i)
+        if (autoBits >> i & 1) updateBack(pages - 1 - i);
+    int count = 0;
+    uint8_t vis = layerVisible.load(std::memory_order_relaxed);
+    for (int b = 0; b < pages; ++b)
+        if (vis >> b & 1) order[count++] = b;
+    return count;
+}
+
+void Machine::composite(const int* order, int count, uint32_t* dst0, int pitch) const {
+    // Sequential passes over each layer beat the per-pixel "first opaque layer" search of the original.
+    for (int k = count - 1; k >= 0; --k) {
+        int b = order[k];
+        const uint8_t* src = back[b];
+        const uint8_t* pal = backPal[b];
+        uint32_t lut[256];
+        for (int i = 0; i < 256; ++i) lut[i] = uint32_t(pal[i * 3]) << 16 | uint32_t(pal[i * 3 + 1]) << 8 | pal[i * 3 + 2];
+        bool bottom = k == count - 1;
+        for (int y = 0; y < kH; ++y, src += kW) {
+            auto* dst = reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(dst0) + y * pitch);
+            if (bottom) for (int x = 0; x < kW; ++x) dst[x] = lut[src[x]];
+            else        for (int x = 0; x < kW; ++x) if (src[x]) dst[x] = lut[src[x]];
+        }
+    }
+}
+
 void registerVideoInts() {
     IntFn* t = gInt[1];
     t[0x00] = readResolution;

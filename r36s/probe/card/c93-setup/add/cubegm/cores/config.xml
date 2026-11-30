@@ -1,0 +1,5 @@
+
+<core>
+<emucore name="C93 Probe" file="libemu_c93probe.so" />
+<supported_extensions>C93</supported_extensions>
+</core>

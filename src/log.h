@@ -6,8 +6,9 @@ namespace c93::log {
 
 enum class Level { Info, Warn, Error };
 
-// Opens <user data>/logs/continuum.log, rotating older runs. Safe to call once.
-void open();
+// Opens <dir>/logs/continuum.log, rotating older runs; dir defaults to the per-user data folder
+// (the libretro core passes its own folder on the SD card). Safe to call once.
+void open(const char* dir = nullptr);
 void close();
 void write(Level level, const char* fmt, ...);
 const char* path(); // where the log file lives (empty if it could not be opened)

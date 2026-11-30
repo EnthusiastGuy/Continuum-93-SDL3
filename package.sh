@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packages Continuum 93 for every platform this host can build (needs Docker; Windows: package.cmd).
 #   ./package.sh    builds (./build.sh all), then writes
-#                   dist/continuum93-<platform>.zip   Windows*, Linux x64, Linux arm64, web
+#                   dist/continuum93-<platform>.zip   Windows*, Linux x64, Linux arm64, R36S clone, web
 #                   dist/web/                         the site: plays in the browser, links the zips
 #   (* the Windows zip comes from package.cmd's build; macOS: ./package-macos.sh on a Mac, then run this again)
 #   Boot images (dist/continuum93-boot-*.zip, from `build boot`) are not rebuilt here, only linked into the site.
@@ -19,7 +19,7 @@ fi
 # --- in the container, at the repo root -------------------------------------------------------------
 V=$(sed -n 's/^project(Continuum93 VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 mkdir -p dist
-rm -f dist/continuum93-windows-x64.zip dist/continuum93-linux-*.zip dist/continuum93-web.zip
+rm -f dist/continuum93-windows-x64.zip dist/continuum93-linux-*.zip dist/continuum93-web.zip dist/continuum93-r36s.zip
 for z in dist/web/downloads/continuum93-macos-*.zip; do [ -f "$z" ] && cp "$z" dist/; done   # made on a Mac: keep it
 rm -rf dist/web
 
@@ -35,6 +35,14 @@ WIN=build/Release/continuum.exe; [ -f "$WIN" ] || WIN=build/release/continuum.ex
 pack windows-x64 "$WIN"
 pack linux-x64 build/linux-x64/continuum
 pack linux-arm64 build/linux-arm64/continuum
+# The R36S clone (D-47): the card tree as it is, no Continuum93/ wrapper: it is copied over the card's root.
+# shortcut: not linked from web/index.html until it has run on the real handheld; add the link then.
+if [ -d build/r36s/card ]; then
+    (cd build/r36s/card && zip -qr9 /src/dist/continuum93-r36s.zip .)
+    echo "package: dist/continuum93-r36s.zip"
+else
+    echo "package: r36s skipped (build/r36s/card not built)"
+fi
 
 if [ -f build/web/continuum.wasm ]; then
     zip -qj9 dist/continuum93-web.zip build/web/continuum.html build/web/continuum.js build/web/continuum.wasm \

@@ -45,14 +45,14 @@ const char* tag(Level l) { return l == Level::Info ? "INFO " : l == Level::Warn 
 
 } // namespace
 
-void open() {
+void open(const char* base) {
     std::lock_guard g(gLock);
     if (gFile) return;
     // C93_RUN_TAG keeps two concurrent runs (tests, tools) from rotating each other's log away.
     std::string name = "continuum";
     if (const char* t = std::getenv("C93_RUN_TAG"); t && *t) name += std::string("-") + t;
     std::error_code ec;
-    fs::path dir = dataDir() / "logs";
+    fs::path dir = (base ? fs::path(base) : dataDir()) / "logs";
     fs::create_directories(dir, ec);
     rotate(dir, name);
     gPath = (dir / (name + ".log")).string();
