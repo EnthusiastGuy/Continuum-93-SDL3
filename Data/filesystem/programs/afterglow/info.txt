@@ -1,0 +1,77 @@
+AFTERGLOW - THE CONTINUUM 93 JUKEBOX
+====================================
+
+A jukebox for the songs made with the PHOSPHOR tracker. It plays every
+.phs file in programs/phosphor/songs/ as a playlist, with an LED clock,
+a scrolling title, a channel mixer, four visualisers, four skins and a
+full-screen demo mode.
+
+Start it: open afterglow.c from the Drawers (double-click).
+
+
+THE WINDOWS
+-----------
+AFTERGLOW      LED clock (click it: elapsed or remaining time), a mini
+               spectrum (click it: next visualiser), the scrolling title,
+               BPM and speed, volume and seek sliders, the transport
+               buttons, SHUF, REP, SKIN and FULL.
+CHANNEL MIXER  A level meter per channel with its note and wave type.
+               Click a channel button to mute it, right-click to solo it.
+PLAYLIST       Every song with its length. Double-click plays one.
+               The footer shows the track count, total time and how much
+               of each frame the jukebox uses (CPU).
+VISUALIZER     SPECTRUM, SCOPE, TRACKER (the pattern rows going by) and
+               VU (two needle meters). Double-click it for full screen.
+
+
+KEYS
+----
+Z X C V B      previous, play, pause, stop, next
+SPACE          pause / resume
+LEFT / RIGHT   seek 5 seconds
+- / =          volume
+UP / DOWN      choose a track      ENTER  play it
+PGUP / PGDN    page the playlist   HOME / END  first / last track
+1 - 8          mute a channel (SHIFT + number: solo)
+S              shuffle on / off
+R              repeat: off, all, one
+T              elapsed / remaining time
+K              next skin
+TAB            next visualiser (in full screen: next effect)
+F              full screen on / off
+ESC            leave full screen, or quit
+
+
+FULL SCREEN
+-----------
+Two effects: a palette-cycled PLASMA and COPPER bars with a starfield.
+Both have a sine scroller, the title, the clock and a mirrored spectrum,
+and pulse on the song's beats. After 60 seconds without input while
+music plays, full screen starts by itself (a screensaver); any key or
+mouse movement ends it.
+
+
+SKINS
+-----
+CHROME NIGHT, AMBER TUBE, VAPOR SUNSET and BEIGE 93 (K or the SKIN
+button).
+
+
+GOOD TO KNOW
+------------
+- Settings (volume, skin, shuffle, repeat, visualiser, last track) are
+  kept in afterglow.dat in this folder.
+- Songs shorter than 10 seconds (instrument banks such as sfx_bank.phs)
+  are not listed.
+- A track ends when the song does, or after one pass for songs that
+  jump back on themselves; then REPEAT decides what plays next.
+- The visualisers are driven by the notes being played (pitch, wave and
+  envelope), not by the audio output: the machine cannot read its sound
+  back yet.
+- Pausing restarts the current pattern row on resume; seeking lands on
+  the nearest row.
+- New songs: make them with PHOSPHOR (programs/phosphor/phosphor.c) and
+  save them in its songs folder; press the eject button to reload the
+  playlist.
+
+Part of Continuum 93, MIT licensed.

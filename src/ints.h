@@ -41,6 +41,7 @@ Loaded assembleText(Machine& m, std::string_view source, const std::string& path
 // Compiles a C source, assembles the result and loads it (Run/Runner.cs when boot, else InterruptsMachine.BuildC).
 // root: includes must stay inside it (empty: anywhere; the boot program is chosen by the host).
 Loaded compileCInto(Machine& m, const std::string& path, bool boot, const std::string& root);
+Loaded compileLuaInto(Machine& m, const std::string& path, const std::string& root);   // D-46
 
 // Build interrupts read sources under Data/ (gFsRoot's parent); within() tests a path against such a root.
 std::filesystem::path buildRoot();

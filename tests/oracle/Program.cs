@@ -7,7 +7,6 @@
 //   dotnet run -c Release -- --basic <dir|file>... <out.txt>                   (see Basic.cs)
 //   dotnet run -c Release -- --cc <dir|file>... <out.txt> | --ccruntime <out.inc>   (see Cc.cs)
 //   dotnet run -c Release -- --disasm <out.txt> [cases] [seed]                     (see Disasm.cs)
-//   dotnet run -c Release -- --xsound <out.bin>                                    (see Audio.cs)
 //   dotnet run -c Release -- --asmmeta <out.inc>                                   (see AsmMeta.cs)
 //   dotnet run -c Release -- --png2font <png> <out.font> [<png> <out.font>]...       (see Font.cs)
 //   dotnet run -c Release -- --watch|--immediate <cases.txt> <out.txt>             (see Watch.cs)
@@ -50,8 +49,6 @@ static class Oracle
         if (args.Length >= 3 && args[0] == "--cc") return Cc.Run(args[1..^1], args[^1]);
         if (args.Length == 2 && args[0] == "--ccruntime") return Cc.Runtime(args[1]);
         if (args.Length >= 2 && args[0] == "--disasm") return Disasm.Run(args[1], args.Length > 2 ? int.Parse(args[2]) : 20, args.Length > 3 ? int.Parse(args[3]) : 93);
-        if (args.Length == 2 && args[0] == "--xsound") return Audio.Run(args[1]);
-        if (args.Length == 2 && args[0] == "--xsound") return Audio.Run(args[1]);
         if (args.Length >= 3 && args.Length % 2 == 1 && args[0] == "--png2font") return Font.Run(args[1..]);
         if (args.Length == 3 && args[0] == "--watch") return Watch.RunWatch(args[1], args[2]);
         if (args.Length == 3 && args[0] == "--immediate") return Watch.RunImmediate(args[1], args[2]);

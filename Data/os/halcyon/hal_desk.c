@@ -5,15 +5,19 @@
 void fold_all(int fold);
 void tile_windows(void);
 void menu_action_app(int tag, int item);
+void stacks_draw_desk(void);                       /* hal_links.c */
+int stack_at(int mx, int my);
+void stack_press(int s, int right);
+void desk_menu(void);
 
 /* ---------------------------------------------------------------- menus */
 
 #define MENU_COUNT 3
 static const char *menu_titles[MENU_COUNT] = { "Halcyon", "Windows", "Go" };
-static const char *menu_items0[9] = { "About Halcyon", "Preferences", "-", "Pulse monitor", "Calc", "Sketch", "-", "Restart...", "Shut down..." };
+static const char *menu_items0[10] = { "About Halcyon", "Preferences", "-", "Pulse monitor", "Calc", "Sketch", "Scribe", "-", "Restart...", "Shut down..." };
 static const char *menu_items1[5] = { "Fold all", "Unfold all", "Tile windows", "-", "Close all" };
 static const char *menu_items2[6] = { "System", "Programs", "Fonts", "Tests", "-", "Read me" };
-static const int menu_sizes[MENU_COUNT] = { 9, 5, 6 };
+static const int menu_sizes[MENU_COUNT] = { 10, 5, 6 };
 
 int menu_open = -1;                 /* drop-down menu index, or -1 */
 int menu_x[MENU_COUNT];
@@ -26,12 +30,15 @@ const char **menu_list(int m)
     return m == 0 ? menu_items0 : m == 1 ? menu_items1 : menu_items2;
 }
 
+static int menu_width(const char **items, int count);
+
 void popup_menu(int x, int y, const char **items, int count, int tag)
 {
+    int w = menu_width(items, count) + 4;
     popup_items = items;
     popup_count = count;
     popup_tag = tag;
-    popup_x = x + 140 > SCREEN_W ? SCREEN_W - 140 : x;
+    popup_x = x + w > SCREEN_W ? SCREEN_W - w : x;
     popup_y = y + count * 11 + 6 > DOCK_Y ? DOCK_Y - count * 11 - 6 : y;
     popup_open = 1;
     menu_open = -1;
@@ -82,8 +89,9 @@ void menu_action(int m, int i)
         case 3: open_app(APP_PULSE, mouse_x, mouse_y); break;
         case 4: open_app(APP_CALC, mouse_x, mouse_y); break;
         case 5: open_app(APP_SKETCH, mouse_x, mouse_y); break;
-        case 7:
-        case 8: open_app(APP_DIALOG, mouse_x, mouse_y); break;
+        case 6: open_app(APP_READER, mouse_x, mouse_y); break;
+        case 8:
+        case 9: open_app(APP_DIALOG, mouse_x, mouse_y); break;
         case 16: fold_all(1); break;
         case 17: fold_all(0); break;
         case 18: tile_windows(); break;
@@ -95,7 +103,7 @@ void menu_action(int m, int i)
         case 33: open_drawer("programs", mouse_x, mouse_y); break;
         case 34: open_drawer("fonts", mouse_x, mouse_y); break;
         case 35: open_drawer("tests", mouse_x, mouse_y); break;
-        case 37: open_reader("readme.txt", mouse_x, mouse_y); break;
+        case 37: open_text("readme.txt", mouse_x, mouse_y); break;
     }
 }
 
@@ -215,9 +223,9 @@ void draw_menus(void)
 
 /* ---------------------------------------------------------------- dock */
 
-#define DOCK_ITEMS 7
-static const int dock_apps[DOCK_ITEMS] = { APP_DRAWERS, APP_PULSE, APP_CALC, APP_SKETCH, APP_PREFS, APP_ABOUT, APP_DIALOG };
-static const char *dock_names[DOCK_ITEMS] = { "Drawers", "Pulse", "Calc", "Sketch", "Prefs", "About", "Power" };
+#define DOCK_ITEMS 8
+static const int dock_apps[DOCK_ITEMS] = { APP_DRAWERS, APP_READER, APP_PULSE, APP_CALC, APP_SKETCH, APP_PREFS, APP_ABOUT, APP_DIALOG };
+static const char *dock_names[DOCK_ITEMS] = { "Drawers", "Scribe", "Pulse", "Calc", "Sketch", "Prefs", "About", "Power" };
 int dock_size[DOCK_ITEMS];          /* current icon sizes x 16 (animated) */
 int dock_ix[DOCK_ITEMS], dock_iy[DOCK_ITEMS];
 int dock_bounce[DOCK_ITEMS];
@@ -342,12 +350,16 @@ void draw_desktop(void)
         int tw = txt_w(F_S, desk_names[i]);
         txt_shadow(P_DESK, F_S, x + 16 - tw / 2, y + 29, i == desk_sel ? K_WHITE : N(14), desk_names[i]);
     }
+    stacks_draw_desk();
     txt_shadow(P_DESK, F_S, SCREEN_W - txt_w(F_S, "Halcyon 1.0 - Continuum 93") - 8, DOCK_Y - 10, N(8), "Halcyon 1.0 - Continuum 93");
 }
 
 void desktop_input(void)
 {
-    if (!clicked) return;
+    if (!clicked && !rclicked) return;
+    int s = stack_at(mouse_x, mouse_y);
+    if (s >= 0) { stack_press(s, rclicked); return; }
+    if (rclicked) { desk_menu(); return; }
     int hit = -1;
     for (int i = 0; i < DESK_ICONS; i++)
     {
@@ -364,7 +376,7 @@ void desktop_input(void)
     {
         int x, y;
         desk_icon_pos(hit, &x, &y);
-        if (desk_kinds[hit] == FK_TEXT) open_reader(desk_paths[hit], x + 16, y + 12);
+        if (desk_kinds[hit] == FK_TEXT) open_text(desk_paths[hit], x + 16, y + 12);
         else open_drawer(desk_paths[hit], x + 16, y + 12);
     }
     if (hit < 0)

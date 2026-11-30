@@ -8,7 +8,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # macOS 13.3: the first with float std::to_chars; without this the SDK's own version is the minimum.
 set(CMAKE_OSX_DEPLOYMENT_TARGET 13.3 CACHE STRING "Minimum macOS version")
 
-project(Continuum93 VERSION 3.0.1 LANGUAGES C CXX)
+project(Continuum93 VERSION 3.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -83,6 +83,7 @@ add_executable(continuum WIN32
   src/cc_gen.cpp
   src/cc_parse.cpp
   src/cc_pp.cpp
+  src/lua.cpp
   src/cpu.cpp
   src/ints.cpp
   src/ints_fs.cpp
@@ -148,7 +149,7 @@ endif()
 endif()
 
 # --- Conformance runner (no SDL): replays tests/oracle vectors through the CPU core -------
-add_executable(conformance tests/conformance.cpp src/crt.cpp src/service/disasm.cpp src/service/cpu_tracked.cpp src/audio.cpp src/audio_xsound.cpp src/asm.cpp src/basic.cpp src/cc_gen.cpp src/cc_parse.cpp src/cc_pp.cpp src/cpu.cpp src/ints.cpp src/ints_fs.cpp src/ints_input.cpp src/ints_text.cpp src/ints_video.cpp src/log.cpp)
+add_executable(conformance tests/conformance.cpp src/crt.cpp src/service/disasm.cpp src/service/cpu_tracked.cpp src/audio.cpp src/audio_xsound.cpp src/asm.cpp src/basic.cpp src/cc_gen.cpp src/cc_parse.cpp src/cc_pp.cpp src/lua.cpp src/cpu.cpp src/ints.cpp src/ints_fs.cpp src/ints_input.cpp src/ints_text.cpp src/ints_video.cpp src/log.cpp)
 if(EMSCRIPTEN)
   target_link_options(conformance PRIVATE -sNODERAWFS)   # runs under node and reads the vector files from disk
 endif()

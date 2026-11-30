@@ -24,18 +24,28 @@
 
 /* ---------------------------------------------------------------- workspace (outside the OS image) */
 
-#define WS_FONT_S     ((unsigned char *)0x050000)
-#define WS_FONT_M     ((unsigned char *)0x052000)
-#define WS_FONT_L     ((unsigned char *)0x054000)
+#define OS_IMAGE_END  0x04F000                    /* the image must end below this: the C stack is above it */
+#define WS_FONT_S     ((unsigned char *)0x050000)  /* fonts packed: 1 KB, 3 KB, 4 KB slots (they use 0.9, 2.5, 2 KB) */
+#define WS_FONT_M     ((unsigned char *)0x050400)
+#define WS_FONT_L     ((unsigned char *)0x051000)
 #define WS_DIRS       ((char *)0x058000)          /* 8 directory listings of 3 KB */
 #define WS_DIR_SIZE   3072
-#define WS_TEXT       ((char *)0x05E000)          /* Reader document (40 KB) */
+#define WS_TEXT       ((char *)0x05E000)          /* Scribe: the document being edited (40 KB) */
 #define WS_TEXT_MAX   40900
 #define WS_LISTING    ((char *)0x068000)          /* raw directory listing scratch (8 KB) */
 #define WS_LISTING_MAX 8000
 #define WS_CANVAS     ((unsigned char *)0x06A000) /* Sketch canvas */
 #define CANVAS_W      200
 #define CANVAS_H      112
+#define WS_STASH      ((char *)0x052000)          /* Scribe: documents in background tabs, back to back (12 KB) */
+#define WS_STASH_MAX  12288
+#define WS_UNDO       ((char *)0x055000)          /* Scribe: undo bytes (6 KB) */
+#define WS_UNDO_MAX   6144
+#define WS_LINES      ((unsigned short *)0x056800)  /* Scribe: line starts of the active document (6 KB) */
+#define WS_LINES_MAX  3072
+#define WS_CLIP       ((char *)0x06F800)          /* Scribe: clipboard (2 KB, after the Sketch canvas) */
+#define WS_CLIP_MAX   2048
+#define WS_DESK       0x07F000                    /* desktop stacks (3.3 KB gap under the boot mailbox; hal_links.c) */
 
 /* ---------------------------------------------------------------- palette of the UI layers (1-3) */
 
@@ -53,12 +63,21 @@ enum
     K_HOT,              /* hover highlight */
     K_RAINBOW = 58,     /* 8 cycling hues 58..65 */
     K_FOLDER = 66, K_FOLDER_HI, K_FOLDER_LO, K_ASM, K_CSRC, K_BAS, K_TEXTDOC, K_IMG, K_FONT, K_OTHER,
-    K_RED, K_AMBER, K_GREEN, K_WHITE, K_BLACK,
+    K_RED, K_AMBER, K_GREEN, K_WHITE, K_BLACK, K_LUA,
     K_CHART = 84,       /* 16 chart colours */
     K_PAINT = 100,      /* 16 paint colours */
     K_SPARK = 116,      /* 16 spark fade steps */
     K_SWATCH = 132      /* 6 theme swatches */
 };
+
+/* Scribe's syntax colours */
+enum
+{
+    S_BG = 140, S_GUT, S_LNUM, S_CURL, S_SELB, S_FINDB, S_TEXT, S_KEY, S_TYPE, S_FUNC, S_NUM, S_STR, S_COM, S_PRE,
+    S_OP, S_CONST, S_LABEL, S_HEAD, S_BRACE, S_BRACKB
+};
+
+#define K_STACK 160                 /* desktop stacks: 8 colours x (light, mid, dark), 160..183 */
 
 /* Backdrop palette (layer 0) */
 #define B_BAND(b, i) (1 + (b) * 32 + (i))   /* 4 brightness bands x 32 cycling colours */
@@ -103,7 +122,7 @@ typedef struct
 } Win;
 
 /* File kinds */
-enum { FK_DIR, FK_ASM, FK_C, FK_H, FK_BAS, FK_TEXT, FK_IMG, FK_FONT, FK_OTHER };
+enum { FK_DIR, FK_ASM, FK_C, FK_H, FK_BAS, FK_TEXT, FK_IMG, FK_FONT, FK_OTHER, FK_LUA };   /* stored in halcyon.desk: append only */
 
 typedef struct
 {
@@ -147,7 +166,7 @@ void build_backdrop_rows(int y0, int y1);
 void animate_backdrop(void);
 Win *open_app(int app, int fromx, int fromy);
 Win *open_drawer(const char *path, int fromx, int fromy);
-void open_reader(const char *path, int fromx, int fromy);
+void open_text(const char *path, int fromx, int fromy);          /* Scribe, the text editor */
 void close_window(Win *w);
 void focus_window(Win *w);
 Win *active_window(void);

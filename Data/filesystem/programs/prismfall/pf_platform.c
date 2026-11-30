@@ -246,15 +246,7 @@ unsigned int plat_f32(int num, int den)
     return sign | ((unsigned int)(e + 127) << 23) | (m & 0x7FFFFF);
 }
 
-static Sfx plat_pending;
-static int plat_pending_prio = -1;
 static unsigned char plat_sound_def[128];
-
-void plat_play(const Sfx *s, int priority)
-{
-    if (s->volume <= 0) return;
-    if (priority > plat_pending_prio) { plat_pending = *s; plat_pending_prio = priority; }
-}
 
 static int plat_put_f(int at, int num, int den)
 {
@@ -271,21 +263,28 @@ static void plat_play_def(unsigned char *def)
     asm("LD BCD, (QRS + 1)\nPLAY BCD");
 }
 
-/* Builds the XSound definition (flags: wave, attack/decay, punch, freq ramp, vibrato, arpeggio, duty, lpf) */
-void plat_audio_flush(void)
+/* Builds the XSound definition (flags: wave, attack/decay, punch, freq ramp, vibrato, arpeggio, duty, lpf) and
+   PLAYs it; the APU reads it at once, so the buffer is free again on return */
+void plat_play(const Sfx *s)
 {
-    if (plat_pending_prio < 0) return;
-    Sfx *s = &plat_pending;
-    plat_pending_prio = -1;
+    if (s->volume <= 0) return;
     int wave = s->wave;
     if (!(wave <= 21 || (wave >= 50 && wave <= 52))) wave = 3;
+    /* peak = gain x 2 (jsfxr) x the wave's peak x (1 + 2 punch); gain = e^v - 1, so v = ln(1 + gain) ~ 2g / (2 + g) */
+    int wpeak = wave == 1 ? 100 - iclamp(s->duty, 0, 900) / 10 : 100;
+    if (wave == 3 || wave == 4)                        /* +-0.5; a narrow pulse rides up by (0.5 - width) / 2 */
+    {
+        int h = wave == 3 ? 500 - iclamp(s->duty, 0, 1000) / 2 : iclamp(s->duty, 10, 990);
+        wpeak = 50 + (500 - (h < 500 ? h : 1000 - h)) / 20;
+    }
+    int gain = iclamp(s->volume, 0, 100) * 1000000 / (2 * wpeak * (100 + 2 * iclamp(s->punch, 0, 100)));   /* x10000 */
     unsigned int flags = (1u << 15) | (1u << 14) | (1u << 13) | (1u << 12) | (1u << 11) | (1u << 10) | (1u << 9) | (1u << 5);
     plat_sound_def[0] = (unsigned char)(flags >> 8);
     plat_sound_def[1] = (unsigned char)flags;
     int at = 2;
     at = plat_put_f(at, s->freq > 100 ? s->freq : 100, 100);
     at = plat_put_f(at, s->sustain, 1000);
-    at = plat_put_f(at, iclamp(s->volume, 0, 100), 100);
+    at = plat_put_f(at, 2 * gain * 10000 / (20000 + gain), 10000);
     plat_sound_def[at++] = (unsigned char)wave;
     at = plat_put_f(at, s->attack, 1000);
     at = plat_put_f(at, s->decay, 1000);

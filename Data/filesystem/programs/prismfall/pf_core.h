@@ -202,28 +202,26 @@ int  in_menu_pressed(int act);                      /* any source: ACT_UP/SOFT(d
 const char *in_key_name(int key, char *buf);        /* "LEFT", "Z", "SPACE" */
 const char *in_padb_name(int padb);                 /* "A", "LB", "DPAD UP" */
 
-/* Sound: one PLAY per frame at most (the APU replays the LAST queued definition when it wakes every 10 ms).
-   plat_play queues; plat_audio_flush (main loop, once per frame) issues the highest-priority one. */
+/* Sound: plat_play PLAYs at once; every PLAY is its own voice (up to 64), PLAYs in one frame start together. */
 typedef struct
 {
-    int wave;           /* 0 sine, 1 clipped sine, 3 square, 4 pulse(duty), 5 triangle, 7 saw, 50 noise, 20 detuned */
+    int wave;           /* 0 sine, 1 clipped sine, 3 square, 4 pulse(duty), 5 triangle, 7 saw (duty 1000), 50 noise (pitched) */
     int freq;           /* Hz x 100 (44000 = 440 Hz) */
     int sustain;        /* ms */
     int attack;         /* ms */
     int decay;          /* ms */
     int punch;          /* 0..100 */
-    int slide;          /* frequency ramp, signed, x1000 (sfxr-style freqRamp; e.g. -300 = -0.3) */
+    int slide;          /* Hz per second, signed; the sound ends if it falls below 20 Hz */
     int vib_depth;      /* x1000 */
     int vib_speed;      /* x1000 */
-    int arp_mod;        /* x1000 (0 = off) */
+    int arp_mod;        /* x1000 (0 = off): one jump, up when > 0 */
     int arp_speed;      /* x1000 */
-    int duty;           /* x1000 (square/pulse) */
+    int duty;           /* x1000: square 0 = 50% .. 500 = 25%; pulse = high fraction; saw 0 = triangle, 1000 = saw */
     int lpf;            /* x1000 low pass cutoff (1000 = open) */
-    int volume;         /* 0..100 */
+    int volume;         /* peak level, % of full scale (plat_play turns it into XSound's absolute gain) */
 } Sfx;
 
-void plat_play(const Sfx *s, int priority);         /* higher priority wins this frame */
-void plat_audio_flush(void);
+void plat_play(const Sfx *s);
 unsigned int plat_f32(int num, int den);            /* IEEE-754 bits of num/den */
 
 int  plat_load(const char *name, void *dst, int len);   /* file in the game folder; returns 1 if loaded with that exact size */
@@ -387,7 +385,7 @@ int  hs_submit(int mode, int value, int lines);     /* returns rank 1..5 or 0 */
 
 /* Audio (pf_audio.c) */
 void snd_init(void);
-void snd_frame(void);                               /* reacts to events[], steps the music; call before plat_audio_flush */
+void snd_frame(void);                               /* reacts to events[], steps the music */
 void snd_ui(int which);                             /* SNDUI_* menu sounds */
 enum { SNDUI_MOVE, SNDUI_OK, SNDUI_BACK, SNDUI_TOGGLE, SNDUI_START };
 void snd_music_set(int track);                      /* -1 off */

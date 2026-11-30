@@ -2,18 +2,18 @@
 #pragma once
 #include <cstdint>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace c93 {
 
 struct Machine;
-struct NetRandom;
 
-// XSoundParams.cs, same defaults. waveType holds an XSoundParams.WaveTypes value.
+// A PLAY sound definition (fields of XSoundParams.cs, same defaults; docs/SOUND.md). waveType holds an
+// XSoundParams.WaveTypes value. Trivially copyable: PLAY queues it without allocating.
 struct XSoundParams {
     uint8_t waveType = 0;                                  // SINE
-    std::vector<std::pair<uint8_t, int>> waveTypeValues;    // COMPLEX: (type, weight %), Dictionary insertion order
+    uint8_t complexCount = 0;                              // COMPLEX: (type, weight %) in definition order
+    uint8_t complexType[26]{}, complexWeight[26]{};        // 26 = every valid type once (duplicates are refused)
     float envelopeAttack = 0, envelopeSustain = 0, envelopePunch = 0, envelopeDecay = 0;
     float freqLimit = 0, freqRamp = 0, freqDramp = 0;
     float sampleRate = 44100;
@@ -28,18 +28,24 @@ struct XSoundParams {
     float phaserOffset = 0, phaserSweep = 0;
 };
 
-// The sound definition PLAY points at (XSoundParamsProcessing.ReadSoundParams). Returns "" or the
-// message of the exception the reference threw (invalid wave type, duplicate COMPLEX entry).
+// The sound definition PLAY points at (XSoundParamsProcessing.ReadSoundParams). Returns "" or why it
+// is refused (invalid wave type, a COMPLEX type listed twice: the reference threw, D-16).
 std::string readSoundParams(const Machine& m, uint32_t addr, XSoundParams& out);
-// XSoundGenerator.GenerateSound + PCMConvertor: mono 16-bit PCM at (int)sampleRate. Returns "" or
-// why the reference's APU thread died generating it (it threw, or would generate forever).
-std::string xsoundGenerate(const XSoundParams& p, NetRandom& noise, std::vector<int16_t>& pcm);
+
+// The synth (jsfxr's algorithm, D-43): one sound being rendered, a piece at a time.
+struct XSound;
+XSound* xsoundNew(const XSoundParams& p, int32_t noiseSeed);
+void xsoundDelete(XSound* x);
+int xsoundRender(XSound* x, int16_t* out, int n);   // mono int16 at (int)sampleRate; fewer than n: it ended
+constexpr double kXSoundMaxSeconds = 60;           // a longer (or endless) sound is cut there
+// The whole sound at once (tests).
+void xsoundGenerate(const XSoundParams& p, int32_t noiseSeed, std::vector<int16_t>& pcm);
 
 // --- APU (APUThreadWrapper.cs). Callable from any thread; never blocks the caller. ----------------
 // Until audioInit runs (the conformance runner never calls it) every command is accepted and dropped.
 void audioInit();                       // app: SDL audio device + APU thread; no device -> silent
 void audioShutdown();
-void audioPlay(XSoundParams p);         // PLAY
+void audioPlay(const XSoundParams& p);  // PLAY: queued, no allocation; never blocks on synthesis
 void audioPlayInitializationSounds();   // the boot sound (Computer(initWithAudio: true))
 // WAV / Ogg Opus streams on channels 0..255, one set per format, as the reference.
 enum class Stream : uint8_t { Wav, Ogg };

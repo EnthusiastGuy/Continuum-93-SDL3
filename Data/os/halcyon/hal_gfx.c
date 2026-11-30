@@ -65,7 +65,7 @@ void build_ui_palette(void)
     ui_set(K_FOLDER, 250, 196, 80);   ui_set(K_FOLDER_HI, 255, 230, 150); ui_set(K_FOLDER_LO, 180, 120, 40);
     ui_set(K_ASM, 120, 230, 120);     ui_set(K_CSRC, 90, 170, 255);       ui_set(K_BAS, 255, 150, 70);
     ui_set(K_TEXTDOC, 200, 205, 225); ui_set(K_IMG, 210, 120, 255);       ui_set(K_FONT, 60, 220, 200);
-    ui_set(K_OTHER, 140, 145, 170);
+    ui_set(K_OTHER, 140, 145, 170);   ui_set(K_LUA, 110, 130, 255);
     ui_set(K_RED, 255, 85, 100);      ui_set(K_AMBER, 255, 190, 60);      ui_set(K_GREEN, 90, 220, 120);
     ui_set(K_WHITE, 255, 255, 255);   ui_set(K_BLACK, 0, 0, 0);
 
@@ -75,6 +75,28 @@ void build_ui_palette(void)
         ui_set(K_PAINT + i, paint_rgb[i][0], paint_rgb[i][1], paint_rgb[i][2]);
     for (int i = 0; i < 16; i++)                    /* sparks: deep accent -> white hot */
         ui_set(K_SPARK + i, mix(a[0] / 3, 255, i * 17), mix(a[1] / 3, 255, i * 17), mix(a[2] / 3, 255, i * 17));
+
+    /* Scribe: a dark neon scheme; selection, headings and the current line number follow the theme */
+    ui_set(S_BG, 10, 12, 24);        ui_set(S_GUT, 16, 18, 34);       ui_set(S_LNUM, 66, 74, 108);
+    ui_set(S_CURL, 22, 26, 48);      ui_set(S_SELB, a[0] / 3 + 16, a[1] / 3 + 18, a[2] / 3 + 30);
+    ui_set(S_FINDB, 120, 88, 18);    ui_set(S_TEXT, 212, 218, 236);   ui_set(S_KEY, 255, 105, 180);
+    ui_set(S_TYPE, 100, 200, 255);   ui_set(S_FUNC, 120, 235, 160);   ui_set(S_NUM, 255, 180, 90);
+    ui_set(S_STR, 236, 220, 110);    ui_set(S_COM, 96, 108, 150);     ui_set(S_PRE, 185, 135, 255);
+    ui_set(S_OP, 150, 170, 210);     ui_set(S_CONST, 255, 140, 110);  ui_set(S_LABEL, 255, 210, 100);
+    ui_set(S_HEAD, mix(a[0], 255, 90), mix(a[1], 255, 90), mix(a[2], 255, 90));
+    ui_set(S_BRACE, 235, 235, 255);  ui_set(S_BRACKB, 60, 70, 130);
+
+    static const unsigned char stack_rgb[8][3] = {
+        { 50, 215, 230 }, { 255, 105, 175 }, { 255, 190, 60 }, { 130, 225, 80 },
+        { 165, 115, 255 }, { 255, 140, 50 }, { 240, 70, 90 }, { 80, 140, 255 }
+    };
+    for (int i = 0; i < 8; i++)
+    {
+        const unsigned char *c = stack_rgb[i];
+        ui_set(K_STACK + i * 3, mix(c[0], 255, 110), mix(c[1], 255, 110), mix(c[2], 255, 110));
+        ui_set(K_STACK + i * 3 + 1, c[0], c[1], c[2]);
+        ui_set(K_STACK + i * 3 + 2, c[0] * 9 / 16, c[1] * 9 / 16, c[2] * 9 / 16);
+    }
 }
 
 static int tri(int t) { t &= 255; return t < 128 ? t * 2 : (255 - t) * 2; }   /* 0..254 triangle wave */
@@ -237,6 +259,7 @@ static int kind_color(int kind)
         case FK_ASM: return K_ASM;
         case FK_C: case FK_H: return K_CSRC;
         case FK_BAS: return K_BAS;
+        case FK_LUA: return K_LUA;
         case FK_TEXT: return K_TEXTDOC;
         case FK_IMG: return K_IMG;
         case FK_FONT: return K_FONT;

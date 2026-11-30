@@ -10,7 +10,8 @@
 //   conformance --basicrun <dir> [reference]     BASIC programs run, variables checked (D-18; reference: old code)
 //   conformance --cc <cc.txt>                   C compiler output per source (oracle --cc)
 //   conformance --disasm <disasm.txt>            service-mode disassembler text (oracle --disasm)
-//   conformance --xsound <xsound.bin>            XSound PCM per sound definition (oracle --xsound)
+//   conformance --xsound <xsound.bin> [golden.txt [--bless]]  XSound PCM per definition (tests/jsfxr, tests/xsound.cmd)
+//   conformance --xsound-bench                   XSound generator speed on typical sounds
 //   conformance --watch <watch.txt>              service-mode WATCHER conditions (oracle --watch)
 //   conformance --immediate <immediate.txt>      service-mode IMMEDIATE snippets (oracle --immediate)
 // Only variants whose mnemonic (first word, width suffix included) is listed are run; none = all.
@@ -760,14 +761,25 @@ int ccTest(const char* path) {
     return fail ? 1 : 0;
 }
 
-// XSound vectors (oracle --xsound): each sound definition is parsed and rendered by the C++ generator
-// with the same noise seed; the int16 PCM must match sample for sample, failures must match too.
-int xsoundTest(const char* path) {
+// XSound vectors (tests/jsfxr/vectors.js, D-43). Per sound definition, parsed and rendered by the C++
+// generator with the vector's noise seed:
+//   S <name> <hex> <seed> <n> + n int16 LE: jsfxr's own samples (sfxr.js); must match, |error| <= 1 LSB
+//     tolerated (libm sin/pow/exp may differ from V8's by an ulp), counted and reported
+//   X <name> <hex> <seed> parse <message>: the definition must be refused
+//   G <name> <hex> <seed>: Continuum extras jsfxr does not have; checked against the C++'s own earlier
+//     output (golden file: "<name> <samples> <fnv1a-64>"), rewritten with --bless
+int xsoundTest(const char* path, const char* goldenPath, bool bless) {
     std::ifstream in(path, std::ios::binary);
     if (!in) { std::fprintf(stderr, "conformance: cannot open %s\n", path); return 2; }
+    std::map<std::string, std::string> golden, blessed;
+    if (goldenPath) {
+        std::ifstream g(goldenPath);
+        for (std::string l; std::getline(g, l);)
+            if (size_t sp = l.find(' '); sp != std::string::npos) golden[l.substr(0, sp)] = l.substr(sp + 1);
+    }
     auto m = std::make_unique<Machine>();
-    int pass = 0, fail = 0;
-    long long samples = 0, diffs = 0;
+    int pass = 0, fail = 0, goldenN = 0;
+    long long samples = 0, diffs = 0, lsb = 0;
     int maxErr = 0;
     double us = 0;
     for (std::string line; std::getline(in, line);) {
@@ -781,40 +793,105 @@ int xsoundTest(const char* path) {
             ls >> n;
             want.resize(n);
             in.read(reinterpret_cast<char*>(want.data()), std::streamsize(n * 2));   // little-endian, as this host
-        } else std::getline(ls >> what >> std::ws, kind);   // X: kind := the reference's message
+        } else if (kind == "X") std::getline(ls >> what >> std::ws, what);
         std::vector<uint8_t> d = hex(def);
         std::memset(m->ram + 0x100000, 0, d.size() + 16);
         std::memcpy(m->ram + 0x100000, d.data(), d.size());
         XSoundParams p;
-        std::string err = readSoundParams(*m, 0x100000, p), stage = "parse";
+        std::string err = readSoundParams(*m, 0x100000, p), why;
         std::vector<int16_t> got;
         if (err.empty()) {
-            NetRandom noise(seed);
             auto t0 = std::chrono::steady_clock::now();
-            err = xsoundGenerate(p, noise, got);
+            xsoundGenerate(p, seed, got);
             us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-            stage = "gen";
-        }
-        std::string why;
-        if (!want.empty() || line[0] == 'S') {
-            if (!err.empty()) why = "C++ failed (" + stage + ": " + err + ")";
-            else if (got.size() != want.size()) why = "length " + std::to_string(got.size()) + ", reference " + std::to_string(want.size());
-            else {
-                long long d0 = 0;
-                for (size_t i = 0; i < got.size(); ++i)
-                    if (got[i] != want[i]) { d0++; maxErr = std::max(maxErr, std::abs(got[i] - want[i])); }
-                diffs += d0;
-                if (d0) why = std::to_string(d0) + " samples differ";
+            if (const char* dir = std::getenv("C93_XSOUND_WAV")) {   // to listen to them: <dir>/<name>.wav
+                std::ofstream w(std::string(dir) + "/" + name + ".wav", std::ios::binary);
+                auto u32 = [&](uint32_t v) { for (int b = 0; b < 4; b++) w.put(char(v >> 8 * b)); };
+                auto u16 = [&](uint16_t v) { w.put(char(v)); w.put(char(v >> 8)); };
+                uint32_t bytes = uint32_t(got.size() * 2), r = uint32_t(p.sampleRate);
+                w << "RIFF"; u32(36 + bytes); w << "WAVEfmt "; u32(16); u16(1); u16(1); u32(r); u32(r * 2); u16(2); u16(16);
+                w << "data"; u32(bytes);
+                for (int16_t v : got) u16(uint16_t(v));
             }
+        }
+        if (kind == "X") {
+            if (err.empty()) why = "C++ rendered it; should be refused (" + what + ")";
+        } else if (!err.empty()) why = "C++ refused it (" + err + ")";
+        else if (kind == "G") {
+            uint64_t h = 1469598103934665603ull;
+            for (int16_t v : got) for (int b = 0; b < 2; b++) { h ^= uint8_t(uint16_t(v) >> (8 * b)); h *= 1099511628211ull; }
+            char buf[64];
+            std::snprintf(buf, sizeof buf, "%zu %016llx", got.size(), (unsigned long long)h);
+            blessed[name] = buf;
+            goldenN++;
+            if (!bless && golden[name] != buf) why = std::string("golden ") + (golden.count(name) ? golden[name] : "missing") + ", got " + buf;
+        } else if (got.size() != want.size()) why = "length " + std::to_string(got.size()) + ", jsfxr " + std::to_string(want.size());
+        else {
+            long long d0 = 0, big = 0;
+            for (size_t i = 0; i < got.size(); ++i)
+                if (int e = std::abs(got[i] - want[i])) { d0++; big += e > 1; maxErr = std::max(maxErr, e); }
+            diffs += d0;
+            lsb += d0 - big;
             samples += (long long)want.size();
-        } else if (err.empty()) why = "C++ rendered it; reference threw (" + what + ": " + kind + ")";
-        else if (stage != what) why = "C++ failed in " + stage + " (" + err + "); reference in " + what + " (" + kind + ")";
+            if (big) why = std::to_string(big) + " samples differ by more than 1";
+        }
         if (why.empty()) pass++;
         else { fail++; std::printf("FAIL %s: %s\n", name.c_str(), why.c_str()); }
     }
-    std::printf("xsound: %d ok, %d fail; %lld samples compared, %lld differ (max |error| %d); C++ generator %.0f ms\n",
-                pass, fail, samples, diffs, maxErr, us / 1000);
+    if (bless && goldenPath) {
+        std::ofstream g(goldenPath, std::ios::binary);
+        for (auto& [n, v] : blessed) g << n << ' ' << v << '\n';
+        std::printf("xsound: %d golden entries written to %s\n", goldenN, goldenPath);
+    }
+    std::printf("xsound: %d ok, %d fail (%d of the cases are golden); %lld jsfxr samples compared, %lld differ (%lld by 1 LSB, max |error| %d); C++ generator %.0f ms\n",
+                pass, fail, goldenN, samples, diffs, lsb, maxErr, us / 1000);
     return fail ? 1 : 0;
+}
+
+// XSound generator speed on typical sounds (short effects, 1-2 s musical notes with filters,
+// vibrato, flanger): best of 5 runs per sound, and how many times faster than real time.
+int xsoundBench() {
+    auto S = [](uint8_t wave, float hz, float a, float s, float d) {
+        XSoundParams p;
+        p.waveType = wave; p.frequency = hz; p.envelopeAttack = a; p.envelopeSustain = s; p.envelopeDecay = d;
+        return p;
+    };
+    std::vector<std::pair<const char*, XSoundParams>> set;
+    { auto p = S(3, 880, 0, 0.05f, 0.1f); p.freqRamp = -0.01f; p.dutyCycle = 0.3f; set.emplace_back("sfx square blip", p); }
+    { auto p = S(50, 200, 0, 0.1f, 0.4f); p.envelopePunch = 0.5f; p.freqRamp = -0.002f; set.emplace_back("sfx noise boom", p); }
+    { auto p = S(7, 600, 0, 0.08f, 0.2f); p.arpeggioMod = 0.4f; p.arpeggioSpeed = 0.6f; p.repeatSpeed = 0.5f; set.emplace_back("sfx saw coin+repeat", p); }
+    { auto p = S(7, 440, 0.01f, 0.5f, 0.8f); p.lpfFreq = 0.4f; p.lpfResonance = 0.5f; p.vibratoDepth = 0.3f; p.vibratoSpeed = 0.4f; set.emplace_back("note saw lpf+vib 1.3 s", p); }
+    { auto p = S(0, 261.6f, 0, 1.0f, 0.5f); p.flangerOffset = 0.2f; p.flangerRamp = 0.05f; p.hpfFreq = 0.1f; set.emplace_back("note sine flanger+hpf 1.5 s", p); }
+    { auto p = S(3, 523.3f, 0, 1.2f, 0.5f); p.lpfFreq = 0.6f; p.lpfRamp = -0.1f; p.dutyCycle = 0.5f; set.emplace_back("note square lpf ramp 1.7 s", p); }
+    { auto p = S(5, 330, 0.02f, 1.0f, 1.0f); p.vibratoDepth = 0.2f; p.vibratoSpeed = 0.3f; set.emplace_back("note triangle vib 2 s", p); }
+    { auto p = S(4, 440, 0, 0.5f, 0.3f); p.dutyCycle = 0.25f; p.phaserOffset = 0.3f; p.phaserSweep = 0.1f; set.emplace_back("note pulse phaser 0.8 s", p); }
+    double total = 0, audio = 0;
+    for (auto& [name, p] : set) {
+        double best = 1e30;
+        size_t n = 0;
+        for (int r = 0; r < 5; ++r) {
+            std::vector<int16_t> pcm;
+            auto t0 = std::chrono::steady_clock::now();
+            xsoundGenerate(p, 1234, pcm);
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            n = pcm.size();
+        }
+        double secs = double(n) / p.sampleRate;
+        total += best;
+        audio += secs;
+        std::printf("  %-30s %6.2f ms for %.2f s (x%.0f real time)\n", name, best, secs, secs * 1000 / best);
+    }
+    std::printf("xsound bench: %.2f ms for %.2f s of audio (x%.0f real time)\n", total, audio, audio * 1000 / total);
+    // PLAY's share on the CPU thread: reading a definition with every block (tests/programs/audio a01)
+    auto m = std::make_unique<Machine>();
+    const uint8_t def[] = {0xFF, 0xFC, 0x43, 0x96, 0, 0, 0x3D, 0x4C, 0xCC, 0xCD, 0x3F, 0x33, 0x33, 0x33, 7};
+    std::memcpy(m->ram + 0x100000, def, sizeof def);
+    XSoundParams q;
+    auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 1000000; i++) { q = XSoundParams{}; readSoundParams(*m, 0x100000, q); }
+    double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / 1e6;
+    std::printf("xsound PLAY: %.0f ns to read a full definition (wave %d)\n", ns, q.waveType);
+    return 0;
 }
 
 // Service-mode disassembler: the text of ContinuumDebugger.GetDissassembledFull, line for line.
@@ -980,7 +1057,9 @@ int main(int argc, char** argv) {
     if ((argc == 3 || argc == 4) && !std::strcmp(argv[1], "--basicrun")) return basicRunTest(argv[2], argc == 4 && !std::strcmp(argv[3], "reference"));
     if (argc == 3 && !std::strcmp(argv[1], "--cc")) return ccTest(argv[2]);
     if (argc == 3 && !std::strcmp(argv[1], "--disasm")) return disasmTest(argv[2]);
-    if (argc == 3 && !std::strcmp(argv[1], "--xsound")) return xsoundTest(argv[2]);
+    if (argc >= 3 && argc <= 5 && !std::strcmp(argv[1], "--xsound"))
+        return xsoundTest(argv[2], argc >= 4 ? argv[3] : nullptr, argc == 5 && !std::strcmp(argv[4], "--bless"));
+    if (argc == 2 && !std::strcmp(argv[1], "--xsound-bench")) return xsoundBench();
     if (argc == 3 && !std::strcmp(argv[1], "--watch")) return watchTest(argv[2]);
     if (argc == 3 && !std::strcmp(argv[1], "--immediate")) return immediateTest(argv[2]);
     if (argc < 2) { std::fprintf(stderr, "usage: conformance <vectors.txt> [mnemonic ...]\n"); return 2; }

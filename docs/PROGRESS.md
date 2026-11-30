@@ -10,6 +10,190 @@ are untested (QEMU has no vc4), so check those first (flicker fix, first-boot re
 the ALSA card choice, laptop touchpads; on the Pi, vc4 bring-up). Still open from phase 9: asm/BASIC suites on
 Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. Branch `feature/bootimage`
 (PC images and D-39 committed as 642c678; the Pi image is not committed yet).
+**Audio (branch `feature/audio`, uncommitted; the user merges later):** the user listens: the jsfxr synth (D-43)
+in PRISMFALL and the boot beep, PHOSPHOR (open `programs/phosphor/phosphor.c`) and its 9 songs (WAV renders in
+the session scratchpad `songs\wav\`), then says what to retune and whether to commit. Retest: `tests\xsound.cmd`
+(expect 118 ok, 0 differ). Open PHOSPHOR items below. AFTERGLOW (jukebox, below; uncommitted): the user opens
+`programs/afterglow/afterglow.c` from Halcyon, listens, and says what to change. Scribe (Halcyon's new editor, D-44):
+the user tries it in the real exe (dock icon or any .txt). Desktop stacks (D-45, uncommitted): the user tries them in
+the real exe (open "Games & Music", right-click a shortcut or a stack, Drawers > Add to desktop) and says what to change.
+Lua (D-46, uncommitted): the release exe is current (built after the last `src/lua.cpp` change). The user plays
+`programs/lantern/lantern.lua` from Halcyon and Q OS (keyboard and a real pad; is the humour funny?), runs
+`tests/lua-selftest.lua`, and says what to change and whether to commit.
+
+### 2026-11-30 — LANTERN: save and load
+- Save file `programs/lantern/lantern.sav` (one line of integers: version, land, falls, frames, banked embers,
+  feather, checkpoint x y, embers taken). Autosaves when a land starts and when a lamp post is lit; pause menu has
+  Save game and Save and quit. The title shows the save (land, falls, time, a remark) with Continue / New game
+  (New game asks twice). Continue runs a fake loading screen (jokes, stalls at 99%, skippable) and restores the
+  land, checkpoint and taken embers. Floppy icon with a blinking drive light while saving; quips everywhere.
+- Verified in the harness: pause save, save and quit, title with the save, loading screen, restored land with
+  3/24 embers. Not checked: restoring at a lit lamp post, the New game double-press.
+
+### 2026-11-30 — LANTERN: more ridiculousness
+- Death remarks by cause (pit, spikes, lava, swamp water, each enemy, cannonball, the Shadow) plus fall-count
+  "achievements" (3/10/25/50/100). Enemies chat when you are near (`TALK`, `update_chat`): solo lines, and
+  two-of-a-kind scenes with alternating speakers (slimes Gary/Doug/Steve, bats, beetles, frogs, cannons); stomp a
+  speaker and the survivor reacts (`GRIEF`). Trees and enemies take turns so bubbles never stack. Quips for lamp
+  posts, hearts, springs/mushrooms, cannons, fire spirits; world subtitles; title taglines; beacon-lit jokes;
+  an end rank.
+- Speech bubbles now draw on page 1 after the tiles (were on page 0, hidden behind solid blocks); the player and
+  enemies still draw over them. Checked in the harness: the Cloud Citadel tree's bubble over the stone column.
+- Verified in the harness: slime solo chatter, frog duo scenes, pit death remark, title tagline, no Lua errors in
+  worlds 1/2/4 (lua-error check via a scratch runtime). Not checked by a human: whether it is funny.
+
+### 2026-11-30 — LANTERN: controllers, Gloom Fen, talking trees
+- Lua runtime: `btn`/`btnp`/`pads` (INT 2 0x14 decoded as PRISMFALL does; the left stick drives the d-pad).
+- LANTERN: every screen works from keyboard or any pad (A/B jump, Start pause, Back leaves the title, the title
+  shows pad hints when one is connected). New world 4 Gloom Fen (frogs that hop only where there is ground,
+  bounce mushrooms, swamp water, a biscuit bridge; own palette and song); the Ember Core is world 5.
+- Humour: talking trees (face, blinking eyes that follow you, mouth while the typewriter text runs) and signs
+  in every world, ~40 lines; bubbles are painted on page 0 so the action always draws over them. Stomp
+  one-liners per enemy, death quips (plus a nearby tree's opinion), Shadow banter on arrival/hits/defeat, pause
+  tips, ember milestones.
+- Verified in the harness (new `pad <bits> <lx> <ly>` command): pad-only start, run, jump, stick, pause; worlds
+  4 and 5 flown through; trees/signs/bubbles, frogs, mushrooms; boss banter and defeat. Not checked: a real
+  controller, a human run through the fen.
+
+### 2026-11-30 — Lua compiler, INT 0 0xC3, and LANTERN (D-46, docs/LUA.md)
+- `src/lua.cpp` (lexer, parser with scopes/upvalues, C generator) + `Data/os/lua/luart.c` (guest runtime: tagged
+  values, interned strings, tables, closures, mark-and-sweep at safe points, base/math/string/table libraries,
+  video/input/sound/file calls, error box). `ints.cpp`: `compileLuaInto` + `buildLua` on 0xC3; the C path now
+  shares `buildCText` with it (behaviour unchanged).
+- Runs everywhere .c runs: boot selector (`run_program`), Q OS (`.IsLuaSourceFile` in os-execution.asm),
+  Halcyon (FK_LUA: Drawers double-click, stacks, a K_LUA colour; Scribe highlights Lua through hl_c's lua
+  mode). Halcyon's image now ends 0x04E8A6 (~1.9 KB left before 0x04F000).
+- LANTERN (`programs/lantern/lantern.lua`, ~1.3k lines): title, 4 lands (meadow, crystal cave, cloud citadel,
+  volcano) with slimes, bats, beetles, cannons, fire spirits, springs, crumbling and moving platforms, lamp-post
+  checkpoints, a double-jump feather, hearts, music per land, the Shadow boss with a gate, the dawn ending.
+  Added to Halcyon's default "Games & Music" stack.
+- Verified in the harness (now builds .lua): self-test 91/91; runtime error box (line + key name) returns to
+  the OS; compile error logged; LANTERN frame time 1.7 ms average, 11 ms worst, 478 KB heap; every land flown
+  through with an invulnerable copy (screenshots); boss defeat -> gate -> last beacon -> ending; Q OS (assembled
+  in the harness) opens programs/lantern/lantern.lua with Enter, runs it and gets control back; Halcyon shows the
+  Lua icon and Scribe colours Lua. Not checked: a human playing every jump (geometry was reasoned from the jump
+  numbers), the real exe, Halcyon -> boot selector -> .lua (same path as .c), the sound by ear.
+- Found, not fixed: Halcyon loads `../fonts/ModernDOS-12x18.png`, but guest paths may not leave the file system
+  root, so that font never loads (F_L). The Lua runtime uses `fonts/ModernDOS-9x15.png` instead.
+
+### 2026-11-30 — Desktop stacks: shortcuts in drawers (`hal_links.c`; D-45)
+- Drawers' right-click gains "Add to desktop" (any file or folder): the shortcut goes into a stack (drawers on the
+  desktop; a menu picks the stack when there are several, "+ New stack" makes one). Icon guessed from the path/kind.
+- A stack is a coloured drawer with its first three icons peeking out and a count badge. Click: it springs open into a
+  grid on the top layer (items fly out one after another on springs, header glint, notch to the drawer, footer shows
+  the hovered target, a pill shows long names). Click an item to run/open it; drag a stack to move it.
+- Right-click a shortcut: Open, Edit in Scribe, Rename (in place), Change icon (16 pixel-art icons), Move to...,
+  Remove. Right-click a stack: Open, Rename, Colour (8 drawers to pick from), New stack, Delete (confirms when not
+  empty). Right-click the desktop: New stack, Arrange stacks. Esc closes pickers and the panel.
+- Saved to `halcyon.desk` at every change and reloaded at every start (warm too). First boot: "Games & Music" and
+  "Demos" with 8 shortcuts. Limits: 8 stacks, 32 shortcuts, 24 per stack, paths up to 71 chars.
+- Memory map changed (D-45): fonts packed, Scribe's buffers moved to 0x052000-0x057FFF and 0x06F800, stack top
+  0x050000, image may reach 0x04EFFF; boot toast if it passes. Image now ends 0x04E262 (__heap_start): ~3.5 KB left.
+- Verified headless (harness, copy of Data): open/hover, icon picker, rename by typing, colour picker, drag, new stack
+  + naming, reboot keeps everything, Drawers > Add to desktop (3 stacks -> picker), Move to, delete empty and
+  non-empty (confirm), launching a .asm shortcut hands over to the boot selector; Scribe copy/paste/tabs on the new
+  map. Not checked: the real exe, a warm return after a program, Sketch/Pulse after the move.
+
+### 2026-11-30 — Generated song library (140 songs for AFTERGLOW and PHOSPHOR)
+- `phosphor/songs/` now holds 140 generated songs next to the 9 shipped ones (and sfx_bank). Composer: this session's scratchpad
+  `songs/gen.py` (uses the shipped songs' writer `phs.py`): 16 styles (chiptune, synthwave, ambient, funk, march,
+  techno, ballad, lofi, eurodance, jig, dungeon, boss, space, bossa, puzzle, ska) with their own instruments, drum
+  and bass patterns, diatonic progressions (7ths for lofi/bossa), motif-based melodies (chord tones on strong
+  beats, cadences on root/third, vibrato on long notes, glides), harmony/echo/arp/pad/skank channels, fills and
+  crashes, intro/verse/chorus/bridge/outro forms of about 85 s; original titles. `gen_manifest.json` maps index ->
+  file; `batch.sh first count` composes, renders in parallel through the real player (harness), and `automix.py`
+  sets MIX for -17.5 dB RMS with peaks <= 0.92.
+- Checked per song: parses (independent reader), 0 notes out of key, strong-beat chord tones, bass roots/fifths,
+  length 80-90 s, peak/RMS/voice count from a real render (9-25 voices; a J arpeggio on long bells made 59, so
+  bells play broken chords instead). Not listened to by a human.
+- Limits raised for the bigger library: AFTERGLOW 160 tracks (16 KB listing), PHOSPHOR's disk browser 160 files
+  (16 KB listing; `c93_list_dir` does not bound its writes). AFTERGLOW with 113 songs: scan hidden by the intro,
+  list scrolls, last track plays (headless).
+
+### 2026-11-30 — Scribe, Halcyon's text editor (replaces the Reader; D-44)
+- `Data/os/halcyon/hal_edit.c` (~1.1k lines, included by hal_apps.c): tabs (6 docs, 12 KB of background text),
+  toolbar (new, save, undo, redo, cut, copy, paste, find, go to, document map) with hints in the status bar,
+  syntax colours for C, assembly, BASIC, Markdown and plain text (ALL CAPS headings, rules, bullets), line numbers,
+  current-line, selection, find-match and bracket highlights, a document map, undo/redo (typing joins per word),
+  clipboard, find bar with match count (F3 / Shift+F3), go to line, save / save as (Ctrl+S / Ctrl+Shift+S), CRLF and
+  UTF-8 BOM kept as found, auto-indent, smart Home, Tab/Shift+Tab indent, Ctrl+D duplicate line, Ctrl+Tab tabs,
+  right-click menu, unsaved-close guard. Opens from: double-click any text file (24 extensions now count as text),
+  Drawers' right-click "Edit in Scribe" (any file), the dock (new icon), the Halcyon menu, the desktop Read me.
+  An unchanged document is re-read after a program runs.
+- Limits: 40 KB per document (the old Reader's buffer; `afterglow.c` at 56 KB does not open), US keyboard layout,
+  one undo history (cleared on tab switch), no word wrap or replace yet.
+- Verified headless (scratchpad `hal/e2-e5`, `gen.py` types text): open, type, auto-indent, select, find, undo,
+  open an .asm from Drawers' menu, new tab, type C, save as `tests/demo.c` (file checked, then removed), go to
+  line, every colour scheme. Not checked: the real exe, mouse drag-selection, the HAL_SCENE test builds.
+- `programs/afterglow/info.txt`: the jukebox's manual.
+
+### 2026-11-29 — AFTERGLOW jukebox (guest C, side task)
+- `Data/filesystem/programs/afterglow/afterglow.c` (~1.5k lines, one file, includes `../phosphor/phplay.c`): a
+  playlist of every song in `phosphor/songs/` (pieces under 10 s, i.e. `sfx_bank`, are skipped), LED clock
+  (elapsed/remaining), title marquee, seek and volume sliders, Z X C V B transport, shuffle, repeat off/all/one,
+  channel mixer (mute, right-click solo), four visualisers (spectrum, scope with trails, tracker rows, VU needles),
+  four skins, full screen (palette-cycled plasma or copper bars + starfield, sine scroller, mirrored spectrum),
+  screensaver after 60 s idle, CRT power-on intro with the jingle pack's POWER UP cue, settings in
+  `afterglow.dat` (git-ignored). Two layers: UI on page 1 (the top one), backdrop on page 0.
+- Song length and seeking: `walk()` follows the sequencer (A/T/B/C, no wrap) to get one pass and each order's start,
+  speed and tempo; songs play with `ph.loop = 0`, a track ends when the player stops or one pass + 1.5 s is over
+  (songs that jump back on themselves, like the jingle pack's stop slot).
+- Visualisers are driven by what was PLAYed (no audio readback), with automatic gain.
+- PHOSPHOR's glyph tables moved to `phosphor/phfont.h` (shared); PHOSPHOR rebuilt and its title screen checked.
+- Verified headless only (harness in this session's scratchpad `harness/`, scripts `ag/s1-s3.txt`): every view,
+  skin and full-screen mode; next/prev, seek by keys and by dragging, pause/resume, double-click, mute, the
+  automatic move to the next track at a song's end; guest CPU 1-6% of a frame. Not checked: the real exe through
+  Halcyon, real audio, the Pi.
+
+### 2026-11-29 — PHOSPHOR tracker, sample songs, voice leak
+- PHOSPHOR (`Data/filesystem/programs/phosphor/`, docs/TRACKER.md): guest C tracker, 8 channels, instrument
+  editor over every XSound field with sfxr-style and musical generators, order list, blocks, undo, themes, meters;
+  `phplay.c/.h` player library for games (`player_example.c`); song format `.phs` v1. Verified headless in a
+  scratchpad harness (screens, PLAY logs, offline mixes) and booted in the real exe.
+- 8 original songs + `neon_tide` (MIX 26 -> 16) in `phosphor/songs/`: peaks 0.62-0.93, RMS -17.1..-18.5 dB, at
+  most 19 voices at once (measured offline from the PLAY logs). Not heard.
+- `src/audio.cpp`: finished voices were never freed (a resampling stream holds its tail until flushed), so the
+  64-voice cap was hit after ~9 s of music. Now flushed once when synthesis ends. Verified in the real exe (disk
+  audio driver, player_example.c, 65 s): ~1,000 PLAYs all started, 3-13 voices alive.
+- Open in PHOSPHOR (found by the song author, not fixed): instrument VOLUME counts twice (level ~ VOLUME^2);
+  ONESHOT notes still run the gate look-ahead; `J` arp steps drop `N` detune; row-global effects (A/T/M) take the
+  only effect slot. Title screen: three stray teal bar groups right of the scope. The global mouse (reference
+  behaviour) lets clicks in other windows reach the guest (PHOSPHOR's title stops its song on a click).
+
+### 2026-11-29 — PRISMFALL retuned for the jsfxr synth (D-43)
+- `pf_platform.c`: `plat_play(s)` builds and PLAYs at once (priority queue and `plat_audio_flush` gone);
+  `Sfx.volume` is now the intended peak % and plat_play turns it into the absolute gain (wave peak, jsfxr's x2,
+  punch, pulse DC ride). `pf_audio.c`: no priorities or waiting music notes; bass on every beat under the lead;
+  arpeggios are real notes (`snd_arp`, major/pentatonic, queued per frame), one arpeggio per frame; hard drop
+  skips its lock click; saws get duty 1; falling slides retuned so the 20 Hz floor no longer cuts them; noise
+  pitched as a thud. Levels: effects /12, music x9/5.
+- Verified offline (scratchpad `pf/an/pfsnd.py`: mirrors the definitions, renders them with conformance
+  `--xsound` + `C93_XSOUND_WAV`): every sound's peak/length/pitch as designed, no early cut; busiest mixes peak
+  0.63 at default volumes, 1.03 (2-4 clamped samples) at 10/10. Compiled and run headless in the scratchpad
+  harness (Marathon, hard drops, holds, music): up to 3 PLAYs per frame, mix peak 0.36, log clean. Not heard.
+
+### 2026-11-29 — XSound is jsfxr; APU fit for a tracker (D-43, docs/SOUND.md)
+- `src/audio_xsound.cpp` rewritten on jsfxr's sfxr.js (init / initForRepeat / getRawBuffer) under the unchanged
+  PLAY format; every divergence listed in D-43 (phase oscillator, jsfxr square/saw/noise, duty, period vibrato,
+  single arpeggio jump, frequency cutoff, feed-forward flanger per sample, HPF per sample, envelope stages,
+  output-only quantisation, clamping, no normalisation, gain e^v - 1, 60 s cap). Extras kept and put on the phase
+  base, the broken ones fixed (WAVEFOLDING sign, WHISTLE/WARPEDSINE/DETUNEDSINE/PHASEDISTORDETSINE drift,
+  PINKNOISE, RING/LFO duty as Hz). Incremental renderer (`xsoundNew/Render/Delete`), one loop instance per wave
+  x low-pass x flanger.
+- `src/audio.cpp`: each PLAY plays its own definition (fixed 64-entry queue, no allocation, condition variable
+  instead of the 10 ms poll); voices synthesised on SDL's device thread via get callbacks; PLAYs within 0.3 ms
+  (2 ms max) bound together (SDL_BindAudioStreams); bad rate / 65th voice / queue overflow drop and WARN instead
+  of killing the APU.
+- Verified: `tests\xsound.cmd` → `tests/jsfxr/vectors.js` (sfxr.js vendored unchanged, Math.random = .NET Random)
+  59 sounds, 698,626 samples, **0 differ**; 3 refusals; 56 golden extras cases (`tests/jsfxr/golden.txt`, C++
+  self-check) → 118 ok. Programs suite with main's Nov 4 vectors: a01/a02 audio ok, 42/44 (the 2 fs listing
+  failures are the same with the old build: the guest fs gained files since). App: starts, device opens, no
+  audio warnings (log `continuum-xsound.log`); a 4-PLAY chord captured through SDL's disk driver has all four
+  pitches at equal level (each PLAY its own definition), starting in the same 1024-frame buffer.
+- Speed (`conformance --xsound-bench`, PLAN.md Benchmarks): 63.8 → 12.4 ms for 8.26 s of typical sounds
+  (x130 → x666 real time); reading a PLAY definition 20 ns.
+- Not done: no listening by a human; Linux/macOS libm may need `xsound --bless` for the golden extras; the
+  C# oracle's `--xsound` (Audio.cs) is removed.
 
 ### 2026-11-29 — Build/package fixes
 - Data/ was copied by a POST_BUILD step, so it reached `build/<cfg>/Data` only when the exe relinked (prismfall was

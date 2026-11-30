@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -13,6 +14,7 @@
 #include "basic.h"
 #include "cc.h"
 #include "log.h"
+#include "lua.h"
 
 namespace c93 {
 
@@ -121,6 +123,17 @@ void buildC(Machine& m, uint8_t r) {
     m.set<8>(e, uint8_t(std::min<size_t>(errs, 255)));
 }
 
+// INT 0 0xC3 Build Lua: as Build C (0xC2), for a .lua file (D-46)
+void buildLua(Machine& m, uint8_t r) {
+    uint8_t n = nextReg(r, 1), e = nextReg(r, 4);
+    std::string full = buildPath(m, n);
+    Loaded l = full.empty() ? Loaded{} : compileLuaInto(m, full, buildRoot().string());
+    if (l.fatal) { m.running.store(false); return; }
+    m.set<24>(n, l.loaded ? l.runAddress : 0xFFFFFF);
+    size_t errs = !l.found ? 1 : l.loaded ? 0 : l.compileFailed ? l.errors : std::max<size_t>(1, l.errors);
+    m.set<8>(e, uint8_t(std::min<size_t>(errs, 255)));
+}
+
 // --- Random (3) ----------------------------------------------------------------------------
 // The reference used an unseeded System.Random, so no program can depend on the sequence.
 // Ranges mirror Random.Next(min, max): max exclusive, an empty range yields min.
@@ -166,6 +179,7 @@ void registerMachineInts() {
     t[0xC0] = build;
     t[0xC1] = buildBasic;
     t[0xC2] = buildC;
+    t[0xC3] = buildLua;
     t[0xF0] = cpuDesignation;
 
     IntFn* r = gInt[3];
@@ -214,16 +228,48 @@ bool within(const std::filesystem::path& p, const std::filesystem::path& root) {
     return !rel.empty() && *rel.begin() != "..";
 }
 
+namespace {
+std::optional<std::string> textNoBom(const std::filesystem::path& p) {   // File.ReadAllText drops a UTF-8 BOM
+    auto t = readText(p.string());
+    if (t && t->rfind("\xEF\xBB\xBF", 0) == 0) t->erase(0, 3);
+    return t;
+}
+Loaded buildCText(Machine& m, const std::string& src, const std::string& path, bool boot, const std::string& root);
+}
+
 Loaded compileCInto(Machine& m, const std::string& path, bool boot, const std::string& root) {
+    auto src = textNoBom(path);
+    if (!src) return Loaded{};
+    return buildCText(m, *src, path, boot, root);
+}
+
+// INT 0 0xC3 BuildLua (not in the reference, D-46): the Lua compiler turns the file into C (src/lua.cpp), the
+// guest runtime Data/os/lua/luart.c goes in front, and the C compiler builds the lot as for 0xC2.
+Loaded compileLuaInto(Machine& m, const std::string& path, const std::string& root) {
+    Loaded l;
+    auto src = textNoBom(path);
+    if (!src) return l;
+    l.found = true;
+    auto rtPath = buildRoot() / "os" / "lua" / "luart.c";
+    auto rt = textNoBom(rtPath);
+    if (!rt) { LOGE("Lua: the runtime %s is missing; nothing built", rtPath.string().c_str()); l.compileFailed = true; l.errors = 1; return l; }
+    auto t0 = std::chrono::steady_clock::now();
+    LuaResult r = compileLua(*src, std::filesystem::path(path).filename().string());
+    if (!r.error.empty()) { LOGW("Lua: %s", r.error.c_str()); l.compileFailed = true; l.errors = 1; return l; }
+    LOGI("Lua: %s: %d lines -> %zu bytes of C in %.1f ms", path.c_str(), r.lines, r.cText.size(),
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    std::string c = *rt + r.cText;
+    if (const char* dump = std::getenv("C93_LUA_DUMP"))   // developer aid: keep the generated C
+        std::ofstream(std::filesystem::path(dump) / (std::filesystem::path(path).stem().string() + ".lua.c"), std::ios::binary) << c;
+    return buildCText(m, c, path + ".c", false, root);
+}
+
+namespace {
+Loaded buildCText(Machine& m, const std::string& srcText, const std::string& path, bool boot, const std::string& root) {
     namespace fs = std::filesystem;
     Loaded l;
-    auto text = [](const fs::path& p) {   // File.ReadAllText drops a UTF-8 BOM
-        auto t = readText(p.string());
-        if (t && t->rfind("\xEF\xBB\xBF", 0) == 0) t->erase(0, 3);
-        return t;
-    };
-    auto src = text(path);
-    if (!src) return l;
+    const std::string* src = &srcText;
+    auto text = textNoBom;
     l.found = true;
     auto t0 = std::chrono::steady_clock::now();
     fs::path dir = fs::path(path).parent_path();
@@ -259,6 +305,7 @@ Loaded compileCInto(Machine& m, const std::string& path, bool boot, const std::s
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     return l;
 }
+} // namespace
 
 static void noInt(Machine&, uint8_t) {}
 

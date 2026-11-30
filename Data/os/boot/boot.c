@@ -15,6 +15,7 @@
 
 #define HALCYON_PATH "../os/halcyon/halcyon.c"
 #define QOS_PATH     "../os/q.asm"
+#define C93_BUILD_LUA 0xC3                      /* INT 0 0xC3: the Lua compiler (D-46) */
 #define AUTOBOOT_MS  3000
 
 enum { C_BLACK = 1, C_TEXT = 2, C_DIM = 3, C_ACCENT = 4, C_GLOW = 5, C_PANEL = 6, C_PANEL_HI = 7, C_PEACH = 8,
@@ -236,7 +237,8 @@ void prepare_program_video(void)
 
 int run_program(const char *path)
 {
-    int kind = has_suffix(path, ".c") ? C93_BUILD_C : has_suffix(path, ".bas") ? C93_BUILD_BASIC : C93_BUILD_ASM;
+    int kind = has_suffix(path, ".c") ? C93_BUILD_C : has_suffix(path, ".bas") ? C93_BUILD_BASIC
+             : has_suffix(path, ".lua") ? C93_BUILD_LUA : C93_BUILD_ASM;
     int errors = 0;
     if (!c93_file_exists(path))
         return -1;

@@ -1,10 +1,12 @@
 /*
- * Halcyon OS - applications: Drawers, Reader, Pulse, Calc, Sketch, Prefs, About and the shutdown dialog.
+ * Halcyon OS - applications: Drawers, Scribe (hal_edit.c), Pulse, Calc, Sketch, Prefs, About and the shutdown dialog.
  */
 
 #define ROW_H 11
 
 void popup_menu(int x, int y, const char **items, int count, int tag);
+void link_add(const char *path);                  /* hal_links.c */
+void links_menu(int tag, int item);
 
 /* ================================================================ shared helpers */
 
@@ -27,9 +29,11 @@ int file_kind(const char *name)
     if (str_ieq_suffix(name, ".c")) return FK_C;
     if (str_ieq_suffix(name, ".h")) return FK_H;
     if (str_ieq_suffix(name, ".bas")) return FK_BAS;
-    if (str_ieq_suffix(name, ".txt") || str_ieq_suffix(name, ".md") || str_ieq_suffix(name, ".log") ||
-        str_ieq_suffix(name, ".cfg") || str_ieq_suffix(name, ".json") || str_ieq_suffix(name, ".prefs"))
-        return FK_TEXT;
+    if (str_ieq_suffix(name, ".lua")) return FK_LUA;
+    static const char *text_ext[] = { ".txt", ".md", ".log", ".cfg", ".json", ".prefs", ".ini", ".csv", ".xml", ".html",
+        ".htm", ".css", ".js", ".py", ".sh", ".bat", ".cmd", ".yml", ".yaml", ".toml", ".inc", ".s", ".nfo", ".diz" };
+    for (int i = 0; i < 24; i++)
+        if (str_ieq_suffix(name, text_ext[i])) return FK_TEXT;
     if (str_ieq_suffix(name, ".png") || str_ieq_suffix(name, ".bmp")) return FK_IMG;
     if (str_ieq_suffix(name, ".font") || str_ieq_suffix(name, ".ttf")) return FK_FONT;
     return FK_OTHER;
@@ -194,16 +198,17 @@ void drawer_open_entry(Win *w, int i, int view_source)
         load_dir(w);
         return;
     }
-    if (!view_source && (kind == FK_ASM || kind == FK_C || kind == FK_BAS))
+    if (!view_source && (kind == FK_ASM || kind == FK_C || kind == FK_BAS || kind == FK_LUA))
     {
         request_run(full);
         return;
     }
-    if (kind == FK_TEXT || kind == FK_H || kind == FK_C || kind == FK_ASM || kind == FK_BAS || kind == FK_OTHER)
+    if (kind == FK_TEXT || kind == FK_H || kind == FK_C || kind == FK_ASM || kind == FK_BAS || kind == FK_LUA || kind == FK_OTHER)
     {
-        open_reader(full, mouse_x, mouse_y);
+        open_text(full, mouse_x, mouse_y);
         return;
     }
+    if (view_source) { open_text(full, mouse_x, mouse_y); return; }
     toast(kind == FK_IMG ? "Images open in programs, not here (yet)" : "Fonts are used by programs", K_AMBER);
 }
 
@@ -212,6 +217,12 @@ void drawer_context(Win *w, int item)
     if (w->sel < 0) return;
     if (item == 0) drawer_open_entry(w, w->sel, 0);
     else if (item == 1) drawer_open_entry(w, w->sel, 1);
+    else if (item == 2)
+    {
+        char full[200];
+        path_join(full, w->path, entry_name(w, w->sel));
+        link_add(full);
+    }
     else
     {
         char msg[64], num[16];
@@ -292,8 +303,8 @@ int drawers_click(Win *w, int lx, int ly, int dbl, int right)
             win_dirty = 1;
             if (right)
             {
-                static const char *items[3] = { "Open / Run", "View source", "Info" };
-                popup_menu(mouse_x, mouse_y, items, 3, 100 + win_index(w));
+                static const char *items[4] = { "Open / Run", "Edit in Scribe", "Add to desktop", "Info" };
+                popup_menu(mouse_x, mouse_y, items, 4, 100 + win_index(w));
             }
             else if (dbl)
             {
@@ -349,111 +360,9 @@ void drawers_key(Win *w)
     if (key_pressed(C93_KEY_BACKSPACE)) drawer_up(w);
 }
 
-/* ================================================================ Reader */
+/* ================================================================ Scribe (text editor) */
 
-Win *reader_win;
-char reader_path[160];
-int reader_len, reader_lines, reader_kind;
-unsigned short line_ofs[2600];
-
-void open_reader(const char *path, int fromx, int fromy)
-{
-    unsigned int size;
-    if (!c93_file_exists(path))
-    {
-        toast("File not found", K_RED);
-        return;
-    }
-    size = c93_file_size(path);
-    if (size > WS_TEXT_MAX)
-    {
-        toast("File is too large for the Reader", K_RED);
-        return;
-    }
-    if (!reader_win || !reader_win->used || reader_win->app != APP_READER)
-        reader_win = new_window(APP_READER, "Reader", 300, 190, fromx, fromy);
-    if (!reader_win) return;
-    focus_window(reader_win);
-    if (reader_win->folded) toggle_fold(reader_win);
-
-    strcpy(reader_path, path);
-    c93_load_file(path, WS_TEXT);
-    WS_TEXT[size] = 0;
-    reader_len = (int)size;
-    reader_kind = file_kind(path);
-    reader_lines = 0;
-    line_ofs[reader_lines++] = 0;
-    for (int i = 0; i < reader_len && reader_lines < 2600; i++)
-        if (WS_TEXT[i] == '\n')
-            line_ofs[reader_lines++] = (unsigned short)(i + 1);
-    reader_win->scroll = 0;
-    strcpy(reader_win->title, path_last(path));
-    win_dirty = 1;
-}
-
-static int line_color(const char *s)
-{
-    while (*s == ' ' || *s == '\t') s++;
-    if ((s[0] == '/' && (s[1] == '/' || s[1] == '*')) || s[0] == ';' || s[0] == '*') return K_ASM;
-    if (s[0] == '#') return SEC(10);
-    if (s[0] == '.') return K_AMBER;
-    if (s[0] == 0 || s[0] == '\r') return N(14);
-    return N(14);
-}
-
-int reader_rows(Win *w) { return (w->h - 8 - 15 - 4) / 9; }
-
-void reader_draw(Win *w, int x, int y, int cw, int ch)
-{
-    char buf[100], num[12];
-    char info[48];
-    fmt_int(info, reader_lines, 1);
-    strcat(info, " lines");
-    int iw = txt_w(F_S, info);
-    txt(P_WIN, F_S, x + cw - iw, y + 2, N(9), info);
-    txt_clip(P_WIN, F_S, x, y + 2, ACC(11), reader_path, cw - iw - 8);
-
-    int ly = y + 15, lh = ch - 15;
-    well(P_WIN, x, ly, cw - 8, lh, N(1));
-    int rows = (lh - 4) / 9;
-    int maxc = (cw - 44) / 6;
-    if (maxc > 96) maxc = 96;
-    if (w->scroll > reader_lines - rows) w->scroll = reader_lines - rows;
-    if (w->scroll < 0) w->scroll = 0;
-    int colored = reader_kind == FK_C || reader_kind == FK_H || reader_kind == FK_ASM || reader_kind == FK_BAS;
-
-    for (int r = 0; r < rows && w->scroll + r < reader_lines; r++)
-    {
-        int li = w->scroll + r, ry = ly + 3 + r * 9;
-        const char *s = WS_TEXT + line_ofs[li];
-        int n = 0;
-        for (int k = 0; s[k] && s[k] != '\n' && n < maxc; k++)
-        {
-            if (s[k] == '\r') continue;
-            if (s[k] == '\t') { int t = 4 - n % 4; while (t-- && n < maxc) buf[n++] = ' '; }
-            else buf[n++] = s[k];
-        }
-        buf[n] = 0;
-        fmt_int(num, li + 1, 0);
-        txt(P_WIN, F_S, x + 30 - txt_w(F_S, num), ry, N(6), num);
-        txt(P_WIN, F_S, x + 36, ry, colored ? line_color(buf) : N(14), buf);
-    }
-
-    int ty, th;
-    scrollbar(x + cw - 6, ly, lh, reader_lines, rows, w->scroll, &ty, &th);
-}
-
-int reader_click(Win *w, int lx, int ly, int dbl, int right)
-{
-    (void)dbl; (void)right;
-    int cw = w->w - RAIL_W - 8;
-    if (lx >= cw - 6 && ly >= 15)
-    {
-        app_drag(w, lx, ly);
-        return 1;
-    }
-    return 0;
-}
+#include "hal_edit.c"
 
 /* ================================================================ Pulse (system monitor) */
 
@@ -928,7 +837,7 @@ Win *open_app(int app, int fromx, int fromy)
         case APP_PREFS: w = new_window(app, "Prefs", 228, 150, fromx, fromy); break;
         case APP_ABOUT: w = new_window(app, "About", 296, 150, fromx, fromy); break;
         case APP_DIALOG: w = new_window(app, "Power", 262, 74, fromx, fromy); break;
-        case APP_READER: w = new_window(app, "Reader", 300, 190, fromx, fromy); break;
+        case APP_READER: w = ed_window(fromx, fromy); break;
     }
     return w;
 }
@@ -970,12 +879,13 @@ void app_drag(Win *w, int lx, int ly)
     if (w->app == APP_SKETCH) { sketch_drag(w, lx, ly); return; }
     (void)lx;
     if (w->app == APP_DRAWERS) list_scroll_drag(w, ly, 15, w->count, drawers_rows(w));
-    if (w->app == APP_READER) list_scroll_drag(w, ly, 15, reader_lines, reader_rows(w));
+    if (w->app == APP_READER) reader_drag(w, lx, ly);
 }
 
 void app_release(Win *w)
 {
     if (w->app == APP_SKETCH) sketch_lx = -1;
+    if (w->app == APP_READER) ed_drag = 0;
 }
 
 void app_key(Win *w)
@@ -983,7 +893,7 @@ void app_key(Win *w)
     switch (w->app)
     {
         case APP_DRAWERS: drawers_key(w); break;
-        case APP_READER: list_keys(w, reader_lines, reader_rows(w), 0); break;
+        case APP_READER: reader_key(w); break;
         case APP_CALC: calc_key(); break;
     }
 }
@@ -992,6 +902,7 @@ void app_tick(Win *w)
 {
     if (w->app == APP_CALC && calc_pressed_t > 0 && --calc_pressed_t == 0)
         win_dirty = 1;
+    if (w->app == APP_READER && w == reader_win) reader_tick(w);
 }
 
 void app_close(Win *w)
@@ -1001,6 +912,8 @@ void app_close(Win *w)
 
 void menu_action_app(int tag, int item)
 {
+    if (tag == 200) { reader_menu(item); return; }
+    if (tag >= 300) { links_menu(tag, item); return; }
     int idx = tag - 100;
     if (idx >= 0 && idx < MAX_WIN && wins[idx].used && wins[idx].app == APP_DRAWERS)
         drawer_context(&wins[idx], item);

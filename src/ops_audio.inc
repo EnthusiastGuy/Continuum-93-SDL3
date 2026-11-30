@@ -12,7 +12,7 @@ template <bool Reg> uint32_t playOp(Machine& m, uint32_t ip) {
         m.running.store(false, std::memory_order_relaxed);
         return ip;
     }
-    audioPlay(std::move(p));
+    audioPlay(p);
     return ip;
 }
 inline void fillPlay(Op* t) {
