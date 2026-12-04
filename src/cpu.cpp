@@ -38,13 +38,13 @@ void Machine::setVramPages(uint8_t pages) {
     for (int p = 0; p < pages; ++p) std::memcpy(ram + paletteAddr(p), pal, kPalSize);
 }
 
-void Machine::reset() {
+void Machine::reset(bool fresh) {
     running.store(false);
-    std::memset(ram, 0, sizeof ram);
+    if (!fresh) std::memset(ram, 0, sizeof ram);
     std::memset(regs, 0, sizeof regs);
     std::memset(fregs, 0, sizeof fregs);
-    std::memset(rs, 0, sizeof rs);
-    std::memset(cs, 0, sizeof cs);
+    if (!fresh) std::memset(rs, 0, sizeof rs);
+    if (!fresh) std::memset(cs, 0, sizeof cs);
     std::memset(hmem, 0, sizeof hmem);
     std::memset(f, 0, sizeof f);
     ip = spr = spc = 0;

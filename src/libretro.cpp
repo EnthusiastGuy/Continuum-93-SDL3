@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <new>
 #include <string>
 #include <thread>
 
@@ -20,6 +22,10 @@
 #include "log.h"
 #include "machine.h"
 #include "third_party/libretro.h"
+
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 using namespace c93;
 namespace fs = std::filesystem;
@@ -37,7 +43,10 @@ retro_audio_sample_batch_t audioBatch;
 retro_input_poll_t inputPoll;
 retro_input_state_t inputState;
 
-std::unique_ptr<TrackedMachine> gM;   // ~30 MB: heap; Tracked as in main.cpp (D-26)
+// ~26 MB, in fresh calloc pages: the kernel backs only the pages the guest writes (the handheld has 43 MB, about
+// 15 free). Tracked as in main.cpp (D-26).
+struct FreeMachine { void operator()(TrackedMachine* m) const { m->~TrackedMachine(); std::free(m); } };
+std::unique_ptr<TrackedMachine, FreeMachine> gM;
 std::thread gCpu;
 bool gXrgb = true, gShutdownSent = false;
 uint32_t gFrame[kVSize];
@@ -45,6 +54,13 @@ uint16_t gFrame16[kVSize];
 
 // Data/ next to a Continuum93 folder somewhere above the launcher (the SD card: /mnt/sdcard/Continuum93/Data),
 // else in the frontend's system folder (RetroArch: system/Continuum93/Data).
+// Resident RAM in KB from /proc/self/statm (Linux; 0 elsewhere). shortcut: assumes 4 KB pages, true on the handheld.
+unsigned residentKb() {
+    unsigned long size = 0, resident = 0;
+    std::ifstream f("/proc/self/statm");
+    return f >> size >> resident ? unsigned(resident * 4) : 0;
+}
+
 fs::path findData(const fs::path& content) {
     std::error_code ec;
     for (fs::path p = content.parent_path(); !p.empty(); p = p.parent_path()) {
@@ -100,7 +116,13 @@ RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { aud
 RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { inputPoll = cb; }
 RETRO_API void retro_set_input_state(retro_input_state_t cb) { inputState = cb; }
 RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
-RETRO_API void retro_init() {}
+RETRO_API void retro_init() {
+#if defined(__GLIBC__)
+    // One arena: the guest's compiler runs on the CPU thread, and a per-thread arena would keep its pages after
+    // the compile; the main arena hands freed memory back (the handheld has ~15 MB free).
+    mallopt(M_ARENA_MAX, 1);
+#endif
+}
 RETRO_API void retro_deinit() { log::close(); }
 
 RETRO_API void retro_get_system_info(retro_system_info* i) {
@@ -142,8 +164,10 @@ RETRO_API bool retro_load_game(const retro_game_info* g) {
     LOGI("Video: %s frames", gXrgb ? "XRGB8888" : "RGB565");
 
     gFsRoot = (data / "filesystem").string();
-    gM = std::make_unique<TrackedMachine>();
-    gM->reset();
+    void* mem = std::calloc(1, sizeof(TrackedMachine));
+    if (!mem) { LOGE("Machine: no memory for the machine (%u MB); not started", unsigned(sizeof(TrackedMachine) >> 20)); return false; }
+    gM.reset(new (mem) TrackedMachine);   // default-init: ram/rs/cs/back keep calloc's untouched zeros
+    gM->reset(true);
     fs::path boot = data / "os" / "boot" / "boot.c";
     Loaded l = compileCInto(*gM, boot.string(), true, "");
     if (!l.loaded) { LOGE("Machine: the boot selector %s did not build; not started", boot.string().c_str()); return false; }
@@ -160,7 +184,7 @@ RETRO_API bool retro_load_game(const retro_game_info* g) {
     gM->ip = l.firstBlock;
     gM->running = true;
     gCpu = std::thread([m = gM.get()] { m->run(); LOGI("Machine: halted at 0x%06X", m->ip & kRamMask); });
-    LOGI("Machine: booted %s at 0x%06X, running %s", boot.string().c_str(), l.firstBlock, what.c_str());
+    LOGI("Machine: booted %s at 0x%06X, running %s; resident %u KB", boot.string().c_str(), l.firstBlock, what.c_str(), residentKb());
     return true;
 }
 
@@ -207,7 +231,7 @@ RETRO_API void retro_run() {
     worst = std::max(worst, std::chrono::duration<double, std::milli>(now - last).count());
     last = now;
     if (double s = std::chrono::duration<double>(now - since).count(); ++frames, s >= 30) {
-        LOGI("Video: %.1f fps over %.0f s, slowest frame %.1f ms", frames / s, s, worst);
+        LOGI("Video: %.1f fps over %.0f s, slowest frame %.1f ms; resident %u KB", frames / s, s, worst, residentKb());
         since = now, worst = 0, frames = 0;
     }
 }

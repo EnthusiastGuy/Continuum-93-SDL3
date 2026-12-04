@@ -4,6 +4,7 @@
 # adds our lines to the vendor's own files from a PC (sh r36s/setup/test.sh checks it).
 #   build/r36s/probe-card/   the probe core: which ways into the vendor menu work, and how fast the chip is
 #   build/r36s/card/         Continuum 93: its core, Data, one launcher per program, c93-setup (the package)
+#   build/r36s/exclusive/    the Continuum-only card: make-card.sh + our files (D-48)
 set -e
 T=mipsel-c93-linux-gnu
 CFLAGS="-march=mips32r2 -mhard-float -O2 -fPIC -fvisibility=hidden"
@@ -31,7 +32,7 @@ core() {   # core <out.so> <C sources and flags...>
 C=$OUT/probe-card
 rm -rf $C && cp -R r36s/probe/card $C && mkdir -p $C/cubegm/cores
 cp r36s/setup/install.* r36s/setup/uninstall.* $C/c93-setup/
-core $C/cubegm/cores/libemu_c93probe.so -std=c99 r36s/probe/probe.c
+core $C/cubegm/cores/libemu_c93probe.so -std=c99 r36s/probe/probe.c -ldl
 echo "r36s: $C"
 
 # --- Continuum 93 card (D-47) ------------------------------------------------------------------------------
@@ -46,6 +47,18 @@ cp r36s/setup/install.* r36s/setup/uninstall.* $C/c93-setup/
 cp -R Data $C/Continuum93/   # the repo's clean Data, as package.sh does for the desktop zips
 cp $OUT/cmake/continuum_libretro.so $C/cubegm/cores/libemu_continuum.so
 checked $C/cubegm/cores/libemu_continuum.so
+echo "r36s: $C"
+
+# --- Continuum-only card (D-48) ----------------------------------------------------------------------------
+# Our half of the card; make-card.sh adds the handheld's own boot files from the user's stock card.
+C=$OUT/exclusive
+rm -rf $C && mkdir -p $C/Continuum93/logs
+cp r36s/exclusive/make-card.sh r36s/exclusive/inittab r36s/exclusive/README.md $C/
+cp r36s/exclusive/start.sh r36s/exclusive/start.c93 $C/Continuum93/
+cp -R Data $C/Continuum93/
+cp $OUT/card/cubegm/cores/libemu_continuum.so $C/Continuum93/
+$T-gcc $CFLAGS -std=gnu99 -Isrc/third_party -o $C/Continuum93/c93host r36s/exclusive/host.c -ldl
+checked $C/Continuum93/c93host
 echo "r36s: $C"
 
 sh r36s/setup/test.sh   # c93-setup under this awk too (Debian mawk; macOS has BWK awk)

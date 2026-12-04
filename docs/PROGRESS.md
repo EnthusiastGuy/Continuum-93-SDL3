@@ -10,12 +10,16 @@ are untested (QEMU has no vc4), so check those first (flicker fix, first-boot re
 the ALSA card choice, laptop touchpads; on the Pi, vc4 bring-up). Still open from phase 9: asm/BASIC suites on
 Windows after D-37 (expect 129/129, 341/341), the linux-arm64 zip on a real Pi. Branch `feature/bootimage`
 (PC images and D-39 committed as 642c678; the Pi image is not committed yet).
-**R36S clone (D-47/D-48, branch `feature/r36s`, uncommitted):** probe core, c93-setup, the libretro core
-(`src/libretro.cpp`, CMake `C93_LIBRETRO`), the boot selector's direct start and Halcyon's pad pointer are done and
-checked on macOS, and the MIPS build runs Lantern and Halcyon under qemu-mipsel (below). Next: the user tries
-`build/r36s/probe-card/` (its README; step 6 is the autorun test for D-48) and sends `c93probe.log`; run
-`sh r36s/setup/test.sh r36s/setup/install.ps1` where pwsh exists. The log decides
-the host folder, pixel format, speed work and the exclusive-boot route; then `build/r36s/card/` on the device.
+**R36S clone (D-47/D-48, branch `feature/r36s`; the core is committed, later work is not):** the libretro core runs on the device in the
+stock menu's Atari slot (user saw it working; the calloc machine and the single malloc arena keep it in RAM).
+**Continuum-only card (D-48), new and not yet on hardware:** `r36s/exclusive/` (`host.c` = `c93host`, `start.sh`,
+`inittab`, `make-card.sh`, README); `./build.sh r36s` lays it out in `build/r36s/exclusive/`. Verified: `c93host`
+under qemu-mipsel with a stub `driver.so` boots Halcyon at 60.0 fps with lit frames and 48 kHz audio batches. A
+card made from the sibling's stock copy passes all 18 `AcXtrnal` CRCs. The second run refuses a stock card.
+Next: on the user's throwaway card C93, move the stock files into `C93/_stock/`, run
+`sh build/r36s/exclusive/make-card.sh /Volumes/C93/_stock /Volumes/C93`, and the user boots it. Then read
+`Continuum93/logs/host.log` and `continuum.log`. Check: no vendor menu, a picture, `Input: pad mask` lines for
+each button (fix the table in `host.c`), and whether `cubevol` runs (no mask lines at all = no pad).
 Open: sound in the core (step 2b: mix the APU's voices into retro_run), Afterglow/Phosphor entries after that,
 keyboard/mouse for RetroArch desktop, an on-screen keyboard for Halcyon (later round), the site link for the zip.
 **Audio (branch `feature/audio`, uncommitted; the user merges later):** the user listens: the jsfxr synth (D-43)

@@ -53,11 +53,13 @@ struct Machine {
 
     // --- Memory ---------------------------------------------------------------------------
     // shortcut: addresses wrap at 24 bits; the original threw (and halted) past 16 MB + 3.
-    uint8_t ram[kRamSize + 4]{};
+    // ram, rs, cs and back have no {}: make_unique still zero-fills them, and the libretro core places the
+    // machine in fresh calloc pages that cost no RAM until the guest writes them (the handheld has 43 MB).
+    uint8_t ram[kRamSize + 4];
     uint8_t regs[kRegs * kBanks + 8]{};   // +8: register indices 26..31 land in padding
     float fregs[kBanks][kFRegs]{};
-    uint8_t rs[kRsSize + 4]{};
-    uint32_t cs[kCsSize]{};
+    uint8_t rs[kRsSize + 4];
+    uint32_t cs[kCsSize];
     uint32_t hmem[kHmemSize]{};
 
     // --- Video (read by the presenter on the main thread) ----------------------------------
@@ -68,7 +70,7 @@ struct Machine {
     // Back buffers hold what is on screen. Index 0 is the top-most layer, which is the page
     // at the lowest address (page vramPages-1). Visibility bits index back buffers; the auto
     // and manual update bits index pages. Both quirks come from the original.
-    uint8_t back[8][kVSize]{};
+    uint8_t back[8][kVSize];
     uint8_t backPal[8][kPalSize]{};
     void updateBack(int b) {   // snapshot one page and its palette into back buffer b
         int page = vramPages - 1 - b;
@@ -239,7 +241,8 @@ struct Machine {
     }
 
     // --- Lifecycle ------------------------------------------------------------------------
-    void reset();                       // power-on state: clear RAM/regs, 2 video pages, palettes
+    void reset(bool fresh = false);     // power-on state: clear RAM/regs, 2 video pages, palettes; fresh:
+                                        // ram/rs/cs are known zero (calloc), so they stay untouched
     void setVramPages(uint8_t pages);   // also reloads every page's default palette
     uint32_t pageAddr(int page) const { return 0x1000000 - kVSize * uint32_t(page + 1); }
     uint32_t paletteAddr(int page) const { return 0x1000000 - kVSize * vramPages - kPalSize * uint32_t(page + 1); }

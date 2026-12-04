@@ -560,16 +560,27 @@ FNV-1a per case (self-consistency only; another libm may need `xsound --bless`).
   core needs no knowledge of where the frontend keeps cores. The log goes next to it.
 - Pad buttons stay positional (Xbox): on the handheld's Nintendo-style face, B (bottom) is Halcyon's click.
 
-## D-48 R36S clone: a Continuum-only boot as a second package option — OPEN 2026-11-30 (user: "boot directly into continuum. No other menus, no nothing, minimal, instant boot")
-- Off limits: the kernel, `rkgame`, `driver.so`, the boot chain (encrypted or in `AcXtrnal`) and the SPI flash
-  (`HCFOTA.bin`). A Continuum-only boot may only change files on the card, so a PC can always undo it.
-- Hook 1, documented by the vendor's settings: `cubegm/setting.xml` `<autorun file="" driver="" />` pointed at a
-  Halcyon launcher and our core: power-on -> vendor splash -> Continuum, no menu. The probe's README step 6 tests
-  it and `/proc/uptime` in its log gives the boot time.
-- Hook 2, deeper: something on the card that runs at boot and is not integrity-checked (a startup script, or a
-  library `rkgame`/`hcprojector` loads), so a native Continuum starts instead of the menu. Needs the facts the
-  probe's survey collects (loaded libraries, processes, the generated `icube_start.sh`, mounts, writable folders)
-  and a way to drive sound and the screen outside `rkgame` (sound goes through the HiChip AV core).
-- Plan: hook 1 first; it ships in the same package as an extra setup choice (`install-exclusive`), which also
-  sets the autorun and is undone by uninstall. Hook 2 only if hook 1 is too slow or shows the menu, decided after
-  the probe's survey.
+## D-48 R36S clone: a Continuum-only card — DECIDED 2026-12-01 (user: "no previous OS, no nothing ... install what we minimally need on an empty micro SD card")
+- Off limits stay: NOR/`HCFOTA.bin`, and no re-encoded kernel (the sibling R36S-Handheld-OS can rebuild
+  `advapi32.dll`'s initramfs, proven on hardware, but nothing here needs it).
+- The hook is on the card. The kernel's initramfs `S99app` (decoded by the sibling) waits for `/media/*/cubegm`,
+  runs `crc_validator` on the 18 `AcXtrnal` files (a mismatch parks the boot forever), decrypts `driver.so` and
+  `rkgame` to `/tmp/cubegm`, bind-mounts the card's `rootfs/{lib,usr,bin,sbin,etc}`, turns on swap from
+  `cubegm/pagefile.sys` (if that fails it never goes on), then `icube.sh` starts `icube` (-> `rkgame`) and runs
+  `init -q`, which reads the **card's** `rootfs/etc/inittab`. Ours respawns `cubevol` and `Continuum93/start.sh`,
+  which kills `icube`/`rkgame` and runs `c93host`.
+- `c93host` (`r36s/exclusive/host.c`) is a ~150-line libretro frontend. It calls the vendor's `driver.so` exactly
+  as `rkgame` does (`video_driver_setting({mode,1,1,640,480})`, `video_drivers_init`,
+  `video_driver_disp_frame(data,w,h,pitch)`, `sound_driver_init(1,rate,2)`, `sound_driver_playframe(data,frames)`;
+  colormode 3 = XRGB8888, 1 = RGB565). It reads the pad from `cubevol`'s SysV shm
+  (`ftok("/tmp/joy_key",0x61)`, 8 bytes). The bit-to-button table is inferred from the SNES shift-register order,
+  and the host logs every mask so one button walk confirms it.
+- The card holds only the vendor files the boot loads or verifies (copied from the user's own stock card by
+  `make-card.sh`; never shipped): both kernel/AVP/DTB name sets, the 18 integrity files, the glibc that
+  `/lib` becomes, `cubevol` and its 4 libs, and busybox copies for each command used after `/bin` is replaced.
+  About 190 MB, 128 MB of it swap.
+- Kept on purpose: `cubevol` (the GPIO pad scan, volume, brightness, battery and power-off). Replacing it means the
+  sibling's `joy_producer.c`, which is not yet tested on hardware. `rkgame` must stay on the card (integrity list)
+  but never runs past its first second.
+- Replaces the earlier `setting.xml` autorun idea, which would keep the vendor menu as the host.
+

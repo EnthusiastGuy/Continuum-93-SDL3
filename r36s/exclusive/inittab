@@ -1,0 +1,8 @@
+# Continuum 93 only (D-48). The vendor kernel's own boot ran its sysinit from the initramfs, mounted this card's
+# rootfs/ over /etc /bin /sbin /lib /usr and ends with `init -q`, which reads this file: only respawn, once and
+# shutdown lines take effect here.
+# cubevol: the pad's GPIO scan (/tmp/joy_key), volume, brightness, battery and the power-off screen.
+null::respawn:/usr/bin/cubevol > /dev/null 2>&1
+::respawn:/mnt/sdcard/Continuum93/start.sh
+::shutdown:/sbin/swapoff -a
+::shutdown:/bin/umount -a -r

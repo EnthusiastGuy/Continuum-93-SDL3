@@ -1,5 +1,6 @@
 // C93 Probe: a throwaway libretro core that answers what the R36S clone's frontend does with a new core
-// (D-47). It logs to /mnt/sdcard/c93probe.log (else next to the content): the folders the frontend reports,
+// (D-47). It logs to c93probe.log next to its own .so (cubegm/cores), from the moment it is loaded, synced line
+// by line so a hard reset keeps it: every call the frontend makes, the folders it reports,
 // the pixel formats it accepts, /proc/cpuinfo, a CPU and memory benchmark, the real frame rate and every
 // button change. Screen: 480x270 colour bars, a 1-pixel white border (shows cropping), a moving bar (shows
 // tearing and pacing), one box per RetroPad button, lit while held. Any held button beeps.
@@ -11,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <unistd.h>
 #include <sys/utsname.h>
 
@@ -42,19 +44,44 @@ static void say(const char* fmt, ...) {
     vfprintf(logf_, fmt, a);
     va_end(a);
     fputc('\n', logf_);
-    fflush(logf_);   // the frontend may kill us at any moment
+    fflush(logf_);
+    fsync(fileno(logf_));   // a hard reset (the only way out of a hang) drops anything not on the card yet
+}
+
+static char soDir[1024];   // our folder, cubegm/cores
+
+static void logNextTo(const char* path) {   // c93probe.log in the folder of path
+    char p[1024];
+    snprintf(p, sizeof p, "%s", path);
+    char* s = strrchr(p, '/');
+    if (!s) return;
+    snprintf(s + 1, sizeof p - (s + 1 - p), "c93probe.log");
+    logf_ = fopen(p, "a");
+}
+
+// Runs at dlopen, before any libretro call: our own .so path from /proc/self/maps (on the card for sure).
+__attribute__((constructor)) static void onLoad(void) {
+    FILE* f = fopen("/proc/self/maps", "r");
+    char line[512];
+    while (!logf_ && f && fgets(line, sizeof line, f)) {
+        char* p = strchr(line, '/');
+        if (!p || !strstr(p, "c93probe")) continue;
+        p[strcspn(p, "\n")] = 0;
+        snprintf(soDir, sizeof soDir, "%s", p);
+        char* s = strrchr(soDir, '/');
+        if (s) *s = 0;
+        logNextTo(p);
+    }
+    if (f) fclose(f);
+    if (!logf_) logf_ = fopen("/mnt/sdcard/c93probe.log", "a");
+    double up = 0;
+    FILE* u = fopen("/proc/uptime", "r");
+    if (u) { if (fscanf(u, "%lf", &up) != 1) up = 0; fclose(u); }
+    say("=== loaded (dlopen), uptime %.1f s", up);
 }
 
 static void openLog(const char* contentPath) {
-    if (logf_) return;
-    logf_ = fopen("/mnt/sdcard/c93probe.log", "a");
-    if (!logf_ && contentPath) {
-        char p[1024];
-        snprintf(p, sizeof p, "%s", contentPath);
-        char* s = strrchr(p, '/');
-        snprintf(s ? s + 1 : p, sizeof p - (s ? s + 1 - p : 0), "c93probe.log");
-        logf_ = fopen(p, "a");
-    }
+    if (!logf_ && contentPath) logNextTo(contentPath);
 }
 
 static void dumpFile(const char* path, int maxLines) {
@@ -220,24 +247,37 @@ static void draw(unsigned mask) {
     static const uint32_t bars[8] = {0xFFFFFF, 0xFFFF00, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0x0000FF, 0x202020};
     for (int i = 0; i < 8; ++i) rect(i * W / 8, 0, W / 8, 200, bars[i]);
     rect(0, 200, W, H - 200, 0x101018);
-    rect((frame * 4) % W, 0, 8, 200, 0x000000);   // moving bar: judder = dropped/doubled frames
+    rect((frame * 4) % (W - 8), 0, 8, 200, 0x000000);   // moving bar: judder = dropped/doubled frames
     for (int b = 0; b < 16; ++b)                  // RetroPad ids 0..15: B Y SEL START U D L R A X L R L2 R2 L3 R3
         rect(8 + b * 29, 220, 24, 24, mask >> b & 1 ? 0x40FF40 : 0x404050);
     for (int x = 0; x < W; ++x) { put(x, 0, 0xFFFFFF); put(x, H - 1, 0xFFFFFF); }
     for (int y = 0; y < H; ++y) { put(0, y, 0xFFFFFF); put(W - 1, y, 0xFFFFFF); }
 }
 
-RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
-RETRO_API void retro_set_environment(retro_environment_t cb) {
-    env = cb;
-    bool yes = true;
-    env(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &yes);
+// The vendor frontend only accepts a core that exports these two (every core its menu uses has them; the unused
+// ones do not). check_encrypty reads the SPI flash's UID/OTP through the flash controller to confirm a genuine
+// handheld: we never touch the flash ourselves, we call the vendor's own copy in libemu_prosystem.so (the unused
+// 7800 core next to us), so the device answers exactly as it does for every other game.
+RETRO_API int Key3Offset = 0x50;   // the same value in every vendor core; read by the frontend, not by the cores
+RETRO_API int check_encrypty(void) {
+    char p[1100];
+    snprintf(p, sizeof p, "%s/libemu_prosystem.so", soDir);
+    void* h = dlopen(p, RTLD_NOW | RTLD_LOCAL);
+    int (*f)(void) = h ? (int (*)(void))dlsym(h, "check_encrypty") : NULL;
+    say("check_encrypty: called; vendor copy %s", f ? "found" : h ? "missing in prosystem" : dlerror());
+    int r = f ? f() : 0;
+    say("check_encrypty: returns %d", r);
+    return r;
 }
-RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video = cb; }
-RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
-RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audioBatch = cb; }
-RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { inputPoll = cb; }
-RETRO_API void retro_set_input_state(retro_input_state_t cb) { inputState = cb; }
+
+// Every entry point logs on arrival, so a hang shows as the last line.
+RETRO_API unsigned retro_api_version(void) { say("retro_api_version"); return RETRO_API_VERSION; }
+RETRO_API void retro_set_environment(retro_environment_t cb) { say("retro_set_environment"); env = cb; }
+RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { say("retro_set_video_refresh"); video = cb; }
+RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { say("retro_set_audio_sample"); (void)cb; }
+RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { say("retro_set_audio_sample_batch"); audioBatch = cb; }
+RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { say("retro_set_input_poll"); inputPoll = cb; }
+RETRO_API void retro_set_input_state(retro_input_state_t cb) { say("retro_set_input_state"); inputState = cb; }
 RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) {
     say("Frontend: controller port %u = device %u", port, device);
 }
@@ -246,6 +286,7 @@ RETRO_API void retro_init(void) { openLog(NULL); say("--- retro_init"); }
 RETRO_API void retro_deinit(void) { say("retro_deinit after %u frames", frame); if (logf_) fclose(logf_); logf_ = NULL; }
 
 RETRO_API void retro_get_system_info(struct retro_system_info* i) {
+    say("retro_get_system_info");
     memset(i, 0, sizeof *i);
     i->library_name = "C93 Probe";
     i->library_version = "1";
@@ -274,6 +315,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* g) {
     struct retro_log_callback lc;
     say("Frontend: log interface %s", env(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &lc) ? "yes" : "no");
     enum retro_pixel_format f = RETRO_PIXEL_FORMAT_XRGB8888;
+    say("Frontend: asking for XRGB8888");
     xrgb = env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &f);
     say("Frontend: XRGB8888 %s", xrgb ? "accepted" : "refused");
     if (!xrgb) {
@@ -285,15 +327,13 @@ RETRO_API bool retro_load_game(const struct retro_game_info* g) {
     dumpFile("/proc/cpuinfo", 12);
     dumpFile("/proc/meminfo", 4);
     dumpFile("/proc/uptime", 1);   // seconds since power-on when the core started: the autorun boot time
-    benchmarks();
-    static int surveyed;
-    if (!surveyed++) survey();
     lastRun = now();
+    say("retro_load_game done; benchmarks and survey run at frame 180, after the picture is up");
     return true;
 }
 
 RETRO_API bool retro_load_game_special(unsigned t, const struct retro_game_info* g, size_t n) { (void)t; (void)g; (void)n; return false; }
-RETRO_API void retro_unload_game(void) { say("retro_unload_game"); }
+RETRO_API void retro_unload_game(void) { say("retro_unload_game"); sync(); }
 RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 RETRO_API void retro_reset(void) { say("retro_reset"); }
 
@@ -306,6 +346,14 @@ RETRO_API void retro_run(void) {
         sumGap = maxGap = 0;
     }
 
+    if (frame < 3) say("retro_run frame %u", frame);
+    if (frame == 180) {   // here, not in load_game: a hang in them must not hide whether the picture works
+        say("Bench: start");
+        benchmarks();
+        static int surveyed;
+        if (!surveyed++) { say("Survey: start"); survey(); say("Survey: done"); }
+        lastRun = now();
+    }
     inputPoll();
     unsigned mask = 0;
     for (unsigned b = 0; b < 16; ++b)
